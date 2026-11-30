@@ -8,8 +8,8 @@
 
 **Blink** is an on-device biometric Face ID screen unlock system for Linux.
 When your screen locks, when you wake your laptop, or when you return to an idle PC and touch your keyboard/mouse:
-1. A compact **100×100 px black squarish card with 22px rounded corners** pops down directly under your camera bezel.
-2. It loops [`idleanimation.mp4`](file:///home/samayy/blink/blink/resources/idleanimation.mp4) while an asynchronous camera worker grabs frames.
+1. A compact **148×148 px black squircle card with 28px rounded corners** (and a centered `116×116 px`, `20px` radius animation viewport) pops down directly under your camera bezel.
+2. It loops `idleanimation.mp4` while an asynchronous camera worker grabs frames (and in Blink Lock mode, morphs smoothly into a `200×180 px` password card if face detection falls back).
 3. A lightweight neural detector (**YuNet**) locates your face and facial landmarks in ~5ms.
 4. An affine transformation normalizes your head tilt onto a canonical template.
 5. A deep neural network (**ArcFace / MobileFaceNet**) converts your face into a 512-dimensional mathematical embedding vector.
@@ -78,13 +78,12 @@ Prevents photo, tablet, or replay video attacks using 5 independent computer vis
 4. **Depth / Nose Parallax**: Measures nose displacement relative to the inter-ocular axis during natural head micro-movements.
 5. **Blink Dynamics**: Computes Eye Aspect Ratio (EAR) dips and recoveries.
 
-### D. Compact Lockscreen Popout Card (`blink/ui/notch_overlay.py`)
-- **Proportions**: Compact 100×100 px squarish card with 22px rounded corners positioned in the center top under the camera bezel (`y = 12px`).
-- **Hardware X11 XShape Masking**: When reparented into `cinnamon-screensaver-window`, child windows lose alpha blending unless an XShape mask is applied. Blink generates a 1-bit alpha mask (`cairo.FORMAT_A1`) and applies it via `shape_combine_region()`, cutting out the corners at the X11 server level!
+### D. Compact Lockscreen & Morphing Popout Card (`blink/ui/notch_overlay.py`)
+- **Proportions**: Compact `148×148 px` (`28 px` radius) squircle card positioned center-top under the camera bezel (`y = 14px`) with a `116×116 px` (`20 px` radius) animation container. For Blink Lock app/folder fallback, it smoothly morphs at 60 FPS into a `200×180 px` (`35 px` radius) password entry pill (`170×38 px`).
+- **Hardware X11 XShape Masking**: When reparented into `cinnamon-screensaver-window` or displayed across X11 desktops, Blink generates a 1-bit alpha mask (`cairo.FORMAT_A1`) and applies it via `shape_combine_region()`, cutting out smooth hardware corners at the X11 server level.
 - **Pre-Cached 60 FPS Video Playback**:
-  - Pre-decodes `idleanimation.mp4`, `unlockanimation.mp4`, and `unsuccessfulunlockanimation.mp4` into memory as 100×100 Cairo `ImageSurface` buffers.
+  - Pre-decodes `idleanimation.mp4`, `unlockanimation.mp4`, and `unsuccessfulunlockanimation.mp4` into memory as `116×116` Cairo `ImageSurface` buffers.
   - Painting each frame takes `< 0.05ms` (0.0% CPU decoding penalty during lockscreen wake).
-- **Zero Text**: Pure minimalist aesthetic — only the animations display.
 
 ### E. Instant Keystroke Injection (`blink/system/keystroke_injector.py`)
 - **The Bottleneck**: Standard Linux tools recreate `/dev/uinput` devices on every run, forcing the kernel and `udev` to probe and register new devices (~2000ms delay).

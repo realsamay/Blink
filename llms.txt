@@ -1,0 +1,40 @@
+# Blink (Blink Face ID)
+
+> Blink is an open-source, 100% offline biometric Face ID screen unlock, app lock, and AES-256-GCM encrypted vault application for Linux and Windows 10/11. It serves as a cross-platform Windows Hello and Howdy alternative that runs locally on standard RGB or IR webcams using YuNet CNN and ArcFace 512-D embeddings.
+
+## Quick Facts
+
+- **Project Name**: Blink (Blink Face ID)
+- **Author / Maintainer**: Samay Tripathi (`realsamay`)
+- **Repository**: https://github.com/realsamay/Blink
+- **Website**: https://blink-faceunlock.vercel.app
+- **Latest Version**: v2.2.10
+- **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
+- **Platforms**: Linux (Linux Mint, Ubuntu, Debian, Pop!_OS, Fedora, Arch; X11 Cinnamon, GNOME, KDE, XFCE, MATE) and Windows 10/11 (64-bit)
+- **Privacy Guarantee**: Zero cloud telemetry, zero external servers for authentication; neural weights and AES-256-GCM credentials execute strictly on local CPU hardware.
+
+## Core Capabilities
+
+- **Biometric Screen Unlock**: Unlocks Linux and Windows lockscreens upon wake, lid open, user return, or pressing the Windows (`Super`) key on Linux / `Enter` on Windows. Supports multiple enrolled faces with 60 FPS multi-pose enrollment.
+- **Dynamic Island Biometric Overlay**: Floating `148x148 px` (`28 px` radius) obsidian card with a centered `116x116 px` (`20 px` radius) 60 FPS video animation under the webcam notch. On Blink Lock face-detection miss on Linux, it smoothly morphs in place into a `200x180 px` (`35 px` radius) password entry pill (`170x38 px`) with instant X11 keyboard focus and click-to-retry padlock.
+- **Blink Lock (App, Folder & File Protection)**:
+  - **App Lock**: Intercepts protected desktop applications via X11 `_NET_ACTIVE_WINDOW` / `WM_CLASS` / `/proc/<pid>/comm`, minimizes for privacy, verifies identity, and restores the unlocked window upfront over active windows. Supports grace windows, auto-revocation on screen lock, and Panic Lock.
+  - **Encrypted Vault**: Encrypts folders and files in place using AES-256-GCM (`BLINKLOCK` container format), applying red folder styling on Linux, file manager right-click menus (`Nemo`, `Nautilus`, `Caja`, Explorer), drag-and-drop vault encryption, 1-click Quick Re-Lock history, and optional auto re-lock on screen lock.
+- **5-Cue Anti-Spoofing**: Screen glare reflection detection, rectangular bezel framing detection, 3D planar homography residual analysis, nose depth parallax, and blink Eye Aspect Ratio (EAR) dynamics.
+- **In-App Self-Updater**: Checks GitHub Releases API (`realsamay/Blink`), previews patch notes, and installs `.deb` via `pkexec` on Linux or `.exe` update helper on Windows.
+
+## Verified Technical Architecture
+
+- **Face Detection**: YuNet CNN (`models/face_detection_yunet.onnx`), optional 106-point alignment (`models/2d106det.onnx`)
+- **Face Alignment**: 5-point similarity affine warp (`cv2.estimateAffinePartial2D`) to `112x112` canonical face crop
+- **Face Embeddings**: ArcFace MobileFaceNet (`models/w600k_mbf.onnx`) outputting L2-normalized 512-dimensional cosine similarity vectors
+- **Keystroke Injection**: Persistent pre-warmed Linux `/dev/uinput` virtual keyboard (`< 25 ms`) and Windows Win32 `SendInput` Unicode injection (`< 5 ms`)
+- **Encryption**: AES-256-GCM with PBKDF2-HMAC-SHA256 (`100,000` rounds) bound to `/etc/machine-id` (Linux) or `MachineGuid` (Windows) + `~/.config/blink/salt.bin`
+
+## Documentation & Links
+
+- [Main Documentation & Installation](README.md): Overview, Howdy/Windows Hello comparison, CLI reference, FAQ, and installation guides.
+- [Architecture Deep Dive](docs/how_it_works.md): End-to-end 8-step biometric pipeline, XShape overlay design, and anti-spoofing breakdown.
+- [Hardware & Permissions Guide](docs/permissions.md): Linux `video` group setup and udev rules.
+- [Linux Debian Package Release](https://github.com/realsamay/Blink/releases/download/v2.2.10/blink_2.2.10_amd64.deb): Direct `.deb` installer for Debian/Ubuntu/Linux Mint.
+- [Windows Installer Release](https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe): Direct 64-bit `.exe` setup wizard for Windows 10/11.
