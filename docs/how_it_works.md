@@ -135,10 +135,8 @@ blink/
 │       ├── unlockanimation.mp4         # 60 FPS unlock bloom
 │       └── unsuccessfulunlockanimation.mp4 # 60 FPS error shake
 ├── models/                             # ONNX neural weights (YuNet, ArcFace, 2D106)
-├── service/
-│   └── blink.service                   # Systemd user service unit
-└── tests/
-    └── test_suite.py                   # 10-test automated verification suite
+└── service/
+    └── blink.service                   # Systemd user service unit
 ```
 
 ---
@@ -159,9 +157,6 @@ systemctl --user status blink       # Check daemon status and recent logs
 systemctl --user restart blink      # Restart the background daemon
 systemctl --user stop blink         # Stop the background daemon
 journalctl --user -u blink -f       # Follow live daemon logs in real-time
-
-# Running Automated Unit Tests
-python tests/test_suite.py          # Runs full 10-test suite (0.33s execution)
 ```
 
 ---

@@ -13,17 +13,16 @@
   <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows-0078D6?style=flat" alt="Platforms" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20On--Device-30D158?style=flat" alt="100% On-Device" />
   <img src="https://img.shields.io/badge/Latency-%3C%2025ms-FF9F0A?style=flat" alt="Latency" />
-  <img src="https://img.shields.io/badge/Tests-34%20Passing-30D158?style=flat" alt="Tests" />
-  <img src="https://img.shields.io/badge/Release-v2.2.1-blue?style=flat" alt="Release v2.2.1" />
+  <img src="https://img.shields.io/badge/Release-v2.2.10-blue?style=flat" alt="Release v2.2.10" />
   <img src="https://img.shields.io/badge/License-AGPLv3-0568FD?style=flat" alt="License" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.1/blink_2.2.1_amd64.deb">
+  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.10/blink_2.2.10_amd64.deb">
     <img src="https://img.shields.io/badge/Download%20.deb-Linux%20x64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download .deb for Linux" />
   </a>
   &nbsp;
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.1/Blink-Setup-x64.exe">
+  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe">
     <img src="https://img.shields.io/badge/Download%20.exe-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download .exe for Windows" />
   </a>
 </p>
@@ -92,16 +91,18 @@ No external cloud servers. No telemetry. Your facial biometric vectors and unloc
 #### Option A: 1-Click Debian Package (.deb) — Recommended
 Download the latest pre-compiled binary package:
 ```bash
-wget https://github.com/realsamay/Blink/releases/download/v2.2.1/blink_2.2.1_amd64.deb
-sudo apt install ./blink_2.2.1_amd64.deb
+wget https://github.com/realsamay/Blink/releases/download/v2.2.10/blink_2.2.10_amd64.deb
+sudo apt install ./blink_2.2.10_amd64.deb
 ```
-*(Or double-click `blink_2.2.1_amd64.deb` in your file manager to install via your distro's Software Center).*
+*(Or double-click `blink_2.2.10_amd64.deb` in your file manager to install via your distro's Software Center).*
 
-#### Option B: Build from Source
+#### Option B: Run from Source
 ```bash
 git clone https://github.com/realsamay/Blink.git ~/.local/share/blink
 cd ~/.local/share/blink
-./install.sh
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+./bin/blink settings
 ```
 
 #### Configure Password & Enroll Face
@@ -126,7 +127,7 @@ blink autostart
 ### 🪟 Windows (Windows 10 & Windows 11 64-bit)
 
 #### Option A: 1-Click Setup Wizard (.exe) — Recommended
-1. Download [**`Blink-Setup-x64.exe`**](https://github.com/realsamay/Blink/releases/download/v2.1.0/Blink-Setup-x64.exe) from GitHub Releases.
+1. Download [**`Blink-Setup-x64.exe`**](https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe) from GitHub Releases.
 2. Double-click the installer and follow the modern setup wizard.
 3. The wizard bundles all neural models and automatically configures background daemon startup on user logon.
 
@@ -200,24 +201,6 @@ Enrolled Identities:    1 (5 poses, Active)
 | **Memory Usage** | ~140 – 180 MB active RAM | ~150 MB active RAM |
 | **Unlock Latency** | **< 25 ms** via `/dev/uinput` | **< 5 ms** via Win32 `SendInput` batch |
 | **Privacy** | 100% On-Device · Zero Cloud Latency | 100% On-Device · Zero Cloud Latency |
-
----
-
-## Running the Automated Test Suite
-
-Blink includes an end-to-end unit and integration test suite:
-
-```bash
-python -m unittest discover tests
-```
-
-Validates:
-- **Crypto**: AES-256-GCM encryption, decryption, PBKDF2 salt derivation, and secure memory buffer zeroing.
-- **Vision**: YuNet CNN detector initialization, 5-point landmark similarity warping, and 112×112 canonical output.
-- **ArcFace**: 512-dimensional normalized unit vector generation and cosine similarity matching ($\ge 0.60$).
-- **Liveness**: Multi-cue screen glare detection, bezel framing rejection, homography, and blink dynamics.
-- **Input ABI**: Linux `/dev/uinput` mapping and Windows Win32 `INPUT` / `KEYBDINPUT` 64-bit C ABI alignment.
-- **Animations**: 60 FPS surface cache validation across idle, unlock blossom, and failure animations.
 
 ---
 

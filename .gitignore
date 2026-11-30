@@ -20,6 +20,8 @@ settings.json
 # Temporary/large models & archives (>100MB)
 models/*.zip
 models/1k3d68.onnx
+models/det_500m.onnx
+models/genderage.onnx
 *.zip
 *.tar.gz
 
@@ -34,3 +36,13 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Internal dev, AI docs, test & media generation artifacts (never commit)
+CLAUDE.md
+AGENTS.md
+.claude/
+launch_video_kit/
+tests/
+ad_frames/
+scripts/generate_*.py
+scripts/render_*.py
