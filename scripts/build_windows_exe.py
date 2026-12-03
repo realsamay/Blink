@@ -61,8 +61,8 @@ if __name__ == "__main__":
 
 print(f"[*] Built zipapp payload: {zip_payload_path} ({zip_payload_path.stat().st_size} bytes)")
 
-# 3. Create standalone Blink.exe
-blink_exe = DIST_DIR / "Blink.exe"
+# 3. Create standalone blink_2.2.10.exe
+blink_exe = DIST_DIR / f"blink_{CURRENT_VERSION}.exe"
 with open(blink_exe, "wb") as f_out:
     # Shebang for Windows Python Launcher
     shebang = b"#!pythonw.exe\r\n"
@@ -86,7 +86,7 @@ def run_setup():
     ps1_script = app_dir / "service" / "install-windows.ps1"
     if not ps1_script.exists():
         ps1_script = Path(os.environ.get("USERPROFILE", "C:\\\\Users\\\\USER")) / "Blink" / "service" / "install-windows.ps1"
-    
+
     print("Launching Blink Face ID Setup for Windows...")
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1_script)]
     subprocess.run(cmd)
@@ -114,38 +114,23 @@ with open(setup_exe, "wb") as f_out:
 
 print(f"[✓] Successfully built: {setup_exe} ({setup_exe.stat().st_size} bytes)")
 
-# 5. Create full portable zip package for Windows
+# 5. Create portable zip archive
 portable_zip = DIST_DIR / f"Blink-{CURRENT_VERSION}-Windows.zip"
 with zipfile.ZipFile(portable_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-    zf.write(blink_exe, arcname="Blink/Blink.exe")
-    zf.write(setup_exe, arcname="Blink/Blink-Setup-x64.exe")
-    for root, dirs, files in os.walk(PROJECT_ROOT / "blink"):
+    zf.write(blink_exe, arcname=blink_exe.name)
+    zf.write(setup_exe, arcname=setup_exe.name)
+    # Add requirements & readme
+    for r_file in ["requirements-windows.txt", "README.md"]:
+        rp = PROJECT_ROOT / r_file
+        if rp.exists():
+            zf.write(rp, arcname=r_file)
+    # Add service folder
+    for root, dirs, files in os.walk(PROJECT_ROOT / "service"):
         if "__pycache__" in root:
             continue
-        for f in files:
-            p = Path(root) / f
-            zf.write(p, arcname=f"Blink/blink/{p.relative_to(PROJECT_ROOT / 'blink')}")
-    for root, dirs, files in os.walk(PROJECT_ROOT / "models"):
-        for f in files:
-            p = Path(root) / f
-            zf.write(p, arcname=f"Blink/models/{f}")
-    for root, dirs, files in os.walk(PROJECT_ROOT / "service"):
-        for f in files:
-            p = Path(root) / f
-            zf.write(p, arcname=f"Blink/service/{f}")
-    if (PROJECT_ROOT / "requirements-windows.txt").exists():
-        zf.write(PROJECT_ROOT / "requirements-windows.txt", arcname="Blink/requirements-windows.txt")
+        for file in files:
+            fp = Path(root) / file
+            rel = fp.relative_to(PROJECT_ROOT)
+            zf.write(fp, arcname=str(rel))
 
 print(f"[✓] Successfully created portable zip: {portable_zip} ({portable_zip.stat().st_size} bytes)")
-
-# 6. Save to Windows Downloads directory (/media/samayy/C4C6D337C6D32906/Users/USER/Downloads)
-if WINDOWS_DOWNLOADS.exists():
-    shutil.copyfile(blink_exe, WINDOWS_DOWNLOADS / "Blink.exe")
-    shutil.copyfile(setup_exe, WINDOWS_DOWNLOADS / "Blink-Setup-x64.exe")
-    shutil.copyfile(portable_zip, WINDOWS_DOWNLOADS / f"Blink-{CURRENT_VERSION}-Windows.zip")
-    print(f"[✓] Copied to Windows Downloads folder: {WINDOWS_DOWNLOADS}")
-    print(f"    - {WINDOWS_DOWNLOADS / 'Blink.exe'}")
-    print(f"    - {WINDOWS_DOWNLOADS / 'Blink-Setup-x64.exe'}")
-    print(f"    - {WINDOWS_DOWNLOADS / f'Blink-{CURRENT_VERSION}-Windows.zip'}")
-else:
-    print(f"[!] Warning: Windows Downloads folder not accessible at {WINDOWS_DOWNLOADS}")
