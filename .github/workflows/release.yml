@@ -144,9 +144,12 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
           else
-            echo "tag=v2.2.1" >> $GITHUB_OUTPUT
+            echo "tag=v2.2.10" >> $GITHUB_OUTPUT
           fi
-
+          TAG_VAL="${{ github.ref }}"
+          TAG_VAL="${TAG_VAL#refs/tags/}"
+          if [[ ! "$TAG_VAL" == v* ]]; then TAG_VAL="v2.2.10"; fi
+          echo "ver=${TAG_VAL#v}" >> $GITHUB_OUTPUT
       - name: Publish or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -164,7 +167,7 @@ jobs:
             Seamless, Apple-style Face ID for Linux and Windows 10/11 desktops.
             
             #### 📦 Downloads:
-            - **🐧 Linux (Debian, Ubuntu, Mint)**: [`blink_2.2.1_amd64.deb`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/blink_2.2.1_amd64.deb)
+            - **🐧 Linux (Debian, Ubuntu, Mint)**: [`blink_${{ steps.tag_info.outputs.ver }}_amd64.deb`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/blink_${{ steps.tag_info.outputs.ver }}_amd64.deb)
             - **🪟 Windows (10/11 64-bit)**: [`Blink-Setup-x64.exe`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/Blink-Setup-x64.exe)
             
             #### ✨ Highlights:

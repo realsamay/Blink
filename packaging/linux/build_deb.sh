@@ -251,7 +251,7 @@ if which gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 echo "=========================================================="
-echo " Blink Face ID v2.2.1 installed successfully!"
+echo " Blink Face ID v${VERSION} installed successfully!"
 echo " 1. Run 'blink settings' to enroll your face & password."
 echo " 2. Run 'systemctl --user enable --now blink.service'"
 echo "=========================================================="
