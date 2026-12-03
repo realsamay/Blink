@@ -159,11 +159,11 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
           else
-            echo "tag=v2.2.11" >> $GITHUB_OUTPUT
+            echo "tag=v2.2.12" >> $GITHUB_OUTPUT
           fi
           TAG_VAL="${{ github.ref }}"
           TAG_VAL="${TAG_VAL#refs/tags/}"
-          if [[ ! "$TAG_VAL" == v* ]]; then TAG_VAL="v2.2.11"; fi
+          if [[ ! "$TAG_VAL" == v* ]]; then TAG_VAL="v2.2.12"; fi
           echo "ver=${TAG_VAL#v}" >> $GITHUB_OUTPUT
       - name: Publish or Update GitHub Release
         uses: softprops/action-gh-release@v2
@@ -186,9 +186,9 @@ jobs:
             - **🪟 Windows (10/11 64-bit)**: [`Blink-Setup-x64.exe`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/Blink-Setup-x64.exe)
             
             #### ✨ Highlights (${{ steps.tag_info.outputs.tag }}):
-            - **Self-Contained Linux `.deb` Bundle**: Embeds an isolated relocatable Python 3.11 runtime with `opencv-python-headless`, `onnxruntime`, `pydbus`, `cryptography`, `evdev`, `python-pam`, `pycairo`, and `PyGObject` pre-installed—works out of the box on clean Ubuntu 22.04/24.04+, Debian, Linux Mint, and Chromebook Linux with zero missing Python or OpenCV packages.
-            - **Desktop Launcher & Autostart Fix**: Resolves `/usr/bin/blink` dynamically instead of hardcoding developer home paths, preventing broken menu shortcuts after launch.
-            - **Full Offline Neural Models**: Bundles YuNet detection, ArcFace 512-D embeddings, and `2d106det.onnx` 106-point landmark mesh directly in the package.
-            - **Linux Camera Stability**: Adds missing `os` import in `CameraManager.list_devices()` for V4L2 capability probing.
+            - **Ubuntu & Kali Linux Fix Pack**: Added `org.xfce.ScreenSaver`, `xfce4-screensaver-command`, `xscreensaver-command`, and direct `org.freedesktop.login1` D-Bus `LockedHint`/`Lock`/`Unlock`/`IdleHint` monitoring (fixing `loginctl self` failures inside `systemd --user` daemons and Kali `light-locker` VT locks).
+            - **Automatic Background Service & Permissions**: Enabling Face Unlock or completing enrollment now auto-enables/starts `blink.service` + autostart fallback; `.deb` installer adds `TAG+="uaccess"` for `/dev/uinput`, loads `uinput`, adds desktop users to `input`/`video`, and adds a 1-click **Grant Access** setup banner in Settings.
+            - **Ubuntu GNOME & Wayland Hardening**: Emits a gentle `Shift` wake signal before password injection so GNOME/XFCE lock curtains dismiss cleanly, guards X11 `get_xid()` calls safely on Wayland (`GdkWaylandWindow`), adds `x11-utils`, and includes session readiness diagnostics in Settings & `blink status`.
+            - **Self-Contained Zero-Dependency Runtime**: Continues bundling Python 3.11, `opencv-python-headless`, `onnxruntime`, `pydbus`, `cryptography`, `evdev`, `PyGObject`, and all ONNX neural models inside the `.deb`.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

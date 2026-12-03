@@ -35,13 +35,22 @@ def restart_service() -> None:
         if os.geteuid() == 0:
             user = os.environ.get("SUDO_USER") or os.environ.get("PKEXEC_UID")
             if user:
+                import pwd
+                pw_entry = None
                 try:
-                    import pwd
                     if user.isdigit():
-                        user = pwd.getpwuid(int(user)).pw_name
+                        pw_entry = pwd.getpwuid(int(user))
+                        user = pw_entry.pw_name
+                    else:
+                        pw_entry = pwd.getpwnam(user)
                 except Exception:
-                    pass
-                subprocess.run(["runuser", "-u", user, "--", "systemctl", "--user", "restart", "blink.service"], check=False)
+                    pw_entry = None
+                cmd = ["runuser", "-u", user, "--"]
+                if pw_entry is not None:
+                    uid = pw_entry.pw_uid
+                    cmd += ["env", f"XDG_RUNTIME_DIR=/run/user/{uid}", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus"]
+                cmd += ["systemctl", "--user", "restart", "blink.service"]
+                subprocess.run(cmd, check=False)
             else:
                 subprocess.run(["systemctl", "--user", "restart", "blink.service"], check=False)
         else:

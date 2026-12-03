@@ -10,6 +10,7 @@ from __future__ import annotations
 import getpass
 import math
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -22,6 +23,7 @@ import cv2
 import numpy as np
 
 from blink.system.platform_info import IS_WINDOWS
+from blink.system.lock_monitor import is_wayland_session
 
 if IS_WINDOWS:
     cairo = None
@@ -325,7 +327,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
 
     def _on_realize(self, widget) -> None:
         gdk_win = self.get_window()
-        if gdk_win and not gdk_win.is_destroyed():
+        if gdk_win and not gdk_win.is_destroyed() and not is_wayland_session():
             try:
                 gdk_win.set_override_redirect(True)
             except Exception:
@@ -421,7 +423,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
             return
         try:
             gdk_win.raise_()
-            if x11 and _X11_DISP:
+            if x11 and _X11_DISP and hasattr(gdk_win, "get_xid"):
                 xid = gdk_win.get_xid()
                 x11.XRaiseWindow(_X11_DISP, xid)
                 x11.XFlush(_X11_DISP)
@@ -438,7 +440,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
                 gdk_win.focus(Gdk.CURRENT_TIME)
             except Exception:
                 pass
-            if x11 and _X11_DISP:
+            if x11 and _X11_DISP and hasattr(gdk_win, "get_xid"):
                 try:
                     xid = gdk_win.get_xid()
                     x11.XRaiseWindow(_X11_DISP, xid)
@@ -474,10 +476,13 @@ class LinuxNotchOverlayWindow(Gtk.Window):
 
     @classmethod
     def find_screensaver_window_xid(cls) -> Optional[int]:
+        if is_wayland_session() or not shutil.which("xwininfo"):
+            return None
         try:
             res = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=0.3)
+            markers = ("cinnamon-screensaver-window", "xfce4-screensaver", "mate-screensaver")
             for line in res.stdout.splitlines():
-                if "cinnamon-screensaver-window" in line:
+                if any(m in line for m in markers):
                     parts = line.strip().split()
                     if parts:
                         return int(parts[0], 16)
@@ -487,7 +492,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
 
     def attach_to_screensaver(self, ss_xid: int, show: bool = False) -> None:
         """Reparents overlay into the screensaver window."""
-        if not x11 or not _X11_DISP or getattr(self, "_is_dead", False):
+        if not x11 or not _X11_DISP or is_wayland_session() or getattr(self, "_is_dead", False):
             return
         if getattr(self, "_current_parent_xid", None) == ss_xid:
             return
@@ -495,7 +500,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         if not gdk_win:
             self.realize()
             gdk_win = self.get_window()
-        if gdk_win and not gdk_win.is_destroyed():
+        if gdk_win and not gdk_win.is_destroyed() and hasattr(gdk_win, "get_xid"):
             xid = gdk_win.get_xid()
             screen = self.get_screen()
             display = screen.get_display()
@@ -523,7 +528,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         self.hide()
         if x11 and _X11_DISP:
             gdk_win = self.get_window()
-            if gdk_win and not gdk_win.is_destroyed():
+            if gdk_win and not gdk_win.is_destroyed() and hasattr(gdk_win, "get_xid"):
                 try:
                     xid = gdk_win.get_xid()
                     x11.XUnmapWindow(_X11_DISP, xid)
@@ -583,12 +588,15 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         self.show_all()
         if x11 and _X11_DISP:
             gdk_win = self.get_window()
-            if gdk_win and not gdk_win.is_destroyed():
-                gdk_win.set_override_redirect(True)
-                xid = gdk_win.get_xid()
-                x11.XMapWindow(_X11_DISP, xid)
-                x11.XRaiseWindow(_X11_DISP, xid)
-                x11.XFlush(_X11_DISP)
+            if gdk_win and not gdk_win.is_destroyed() and hasattr(gdk_win, "get_xid"):
+                try:
+                    gdk_win.set_override_redirect(True)
+                    xid = gdk_win.get_xid()
+                    x11.XMapWindow(_X11_DISP, xid)
+                    x11.XRaiseWindow(_X11_DISP, xid)
+                    x11.XFlush(_X11_DISP)
+                except Exception:
+                    pass
         self.apply_shape_mask()
         self.reposition()
         self.queue_draw()
@@ -623,12 +631,15 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         self.show_all()
         if x11 and _X11_DISP:
             gdk_win = self.get_window()
-            if gdk_win and not gdk_win.is_destroyed():
-                gdk_win.set_override_redirect(True)
-                xid = gdk_win.get_xid()
-                x11.XMapWindow(_X11_DISP, xid)
-                x11.XRaiseWindow(_X11_DISP, xid)
-                x11.XFlush(_X11_DISP)
+            if gdk_win and not gdk_win.is_destroyed() and hasattr(gdk_win, "get_xid"):
+                try:
+                    gdk_win.set_override_redirect(True)
+                    xid = gdk_win.get_xid()
+                    x11.XMapWindow(_X11_DISP, xid)
+                    x11.XRaiseWindow(_X11_DISP, xid)
+                    x11.XFlush(_X11_DISP)
+                except Exception:
+                    pass
 
         self.apply_shape_mask()
         self.reposition()

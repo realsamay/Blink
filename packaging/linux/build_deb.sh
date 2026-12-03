@@ -6,7 +6,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build/deb"
 CACHE_DIR="${PROJECT_ROOT}/build/cache"
 DIST_DIR="${PROJECT_ROOT}/dist"
-VERSION="2.2.11"
+VERSION="2.2.12"
 PKG_NAME="blink_${VERSION}_amd64"
 STAGE_DIR="${BUILD_DIR}/${PKG_NAME}"
 
@@ -170,6 +170,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XAUTHORITY
 ExecStart=/usr/bin/blink daemon
 Restart=always
 RestartSec=2
@@ -283,7 +284,8 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: Samay <realsamay@users.noreply.github.com>
-Depends: libc6 (>= 2.31), gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, libcairo2, libcairo-gobject2, libgirepository-1.0-1, librsvg2-common, libxss1, libx11-6, libevdev2, libpam0g
+Depends: libc6 (>= 2.31), gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, libcairo2, libcairo-gobject2, libgirepository-1.0-1, librsvg2-common, libxss1, libx11-6, x11-utils, libevdev2, libpam0g
+Recommends: wmctrl
 Homepage: https://github.com/realsamay/Blink
 Description: Native Face ID & Biometric Screen Unlock for Linux
  Blink brings Apple-style biometric Face ID to Linux desktops with a
@@ -297,14 +299,44 @@ cat << 'EOF' > "${STAGE_DIR}/DEBIAN/postinst"
 #!/bin/sh
 set -e
 
-# Setup persistent uinput udev rule so non-root users can inject keystrokes
+# Setup persistent uinput kernel module + udev rule so desktop users can inject keystrokes
 RULE_FILE="/etc/udev/rules.d/99-blink-uinput.rules"
-if [ ! -f "$RULE_FILE" ]; then
-    mkdir -p /etc/udev/rules.d
-    echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' > "$RULE_FILE"
-    udevadm control --reload-rules 2>/dev/null || true
-    udevadm trigger 2>/dev/null || true
+MOD_FILE="/etc/modules-load.d/blink-uinput.conf"
+mkdir -p /etc/udev/rules.d /etc/modules-load.d
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"' > "$RULE_FILE"
+echo 'uinput' > "$MOD_FILE"
+modprobe uinput 2>/dev/null || true
+udevadm control --reload-rules 2>/dev/null || true
+udevadm trigger --sysname-match=uinput 2>/dev/null || true
+
+# Ensure input & video groups exist and include desktop user(s)
+getent group input >/dev/null 2>&1 || groupadd -r input 2>/dev/null || true
+getent group video >/dev/null 2>&1 || groupadd -r video 2>/dev/null || true
+TARGET_USERS=""
+if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+    TARGET_USERS="${SUDO_USER}"
+elif [ -n "${PKEXEC_UID:-}" ] && [ "${PKEXEC_UID}" != "0" ]; then
+    PK_USER="$(getent passwd "${PKEXEC_UID}" 2>/dev/null | cut -d: -f1 || true)"
+    [ -n "${PK_USER}" ] && TARGET_USERS="${PK_USER}"
 fi
+if [ -z "${TARGET_USERS}" ]; then
+    TARGET_USERS="$(awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)/ {print $1}' /etc/passwd 2>/dev/null || true)"
+fi
+for u in $TARGET_USERS; do
+    usermod -aG input,video "$u" 2>/dev/null || true
+done
+
+# Globally enable user service preset and refresh active caller session if running
+systemctl --global enable blink.service 2>/dev/null || true
+for u in $TARGET_USERS; do
+    UID_NUM="$(id -u "$u" 2>/dev/null || true)"
+    if [ -n "${UID_NUM}" ] && [ -d "/run/user/${UID_NUM}" ] && command -v runuser >/dev/null 2>&1; then
+        runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/${UID_NUM}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${UID_NUM}/bus" \
+            systemctl --user daemon-reload 2>/dev/null || true
+        runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/${UID_NUM}" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${UID_NUM}/bus" \
+            systemctl --user enable blink.service 2>/dev/null || true
+    fi
+done
 
 # Update desktop, icon, and MIME databases
 if which update-desktop-database >/dev/null 2>&1; then

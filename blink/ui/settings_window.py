@@ -38,6 +38,7 @@ from blink.vision.embedder import ArcFaceEmbedder
 from blink.liveness.analyzer import LivenessAnalyzer
 from blink.liveness.cues import LivenessCue, LivenessDecisionKind
 from blink.system.keystroke_injector import KeystrokeInjector
+from blink.system.lock_monitor import is_wayland_session
 
 
 # ------------------------------------------------------------------------------
@@ -847,6 +848,14 @@ class SettingsWindow(Gtk.Window):
         from blink.core.lock_manager import BlinkLockManager
         self.lock_mgr = BlinkLockManager.get_instance()
 
+        # Ensure background daemon is running if user already enabled Face Unlock or App Lock
+        if self.settings.is_face_unlock_enabled or self.lock_mgr.get_locked_apps():
+            threading.Thread(
+                target=self._ensure_daemon_started_if_needed,
+                daemon=True,
+                name="BlinkStartupDaemonCheck",
+            ).start()
+
         # Vision Worker runs decoupled in background to completely prevent UI lag!
         self.vision_worker = VisionTelemetryWorker(
             camera=self.camera,
@@ -1207,6 +1216,13 @@ class SettingsWindow(Gtk.Window):
         hero_box.pack_end(self.lbl_hero_status, False, False, 0)
 
         page.pack_start(hero_box, False, False, 0)
+
+        # 1b. System Readiness Banner (shown only when permissions, service, or Wayland guidance applies)
+        self.group_readiness = self._create_inset_group()
+        self.group_readiness.set_margin_top(12)
+        self.group_readiness.set_no_show_all(True)
+        page.pack_start(self.group_readiness, False, False, 0)
+        self._refresh_readiness_group()
 
         # 2. Enrolled Biometric Profiles with Real-Time Multi-Face Highlighting
         h_faces_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2455,16 +2471,126 @@ class SettingsWindow(Gtk.Window):
 
         def _do_restart():
             try:
-                proc = subprocess.run(["systemctl", "--user", "is-active", "blink.service"], capture_output=True, text=True)
-                if proc.stdout.strip() in ("active", "failed"):
-                    subprocess.run(["systemctl", "--user", "reset-failed", "blink.service"], capture_output=True)
-                    subprocess.run(["systemctl", "--user", "restart", "blink.service"], capture_output=True)
+                from blink.main import ensure_daemon_running
+                should_run = bool(
+                    self.settings.is_face_unlock_enabled
+                    or (hasattr(self, "lock_mgr") and self.lock_mgr.get_locked_apps())
+                )
+                if should_run:
+                    ensure_daemon_running(force_restart=True)
+                else:
+                    proc = subprocess.run(["systemctl", "--user", "is-active", "blink.service"], capture_output=True, text=True)
+                    if proc.stdout.strip() in ("active", "failed"):
+                        subprocess.run(["systemctl", "--user", "reset-failed", "blink.service"], capture_output=True)
+                        subprocess.run(["systemctl", "--user", "restart", "blink.service"], capture_output=True)
+                GLib.idle_add(self._refresh_readiness_group)
             except Exception:
                 pass
 
-        self._sync_timer = threading.Timer(0.8, _do_restart)
+        self._sync_timer = threading.Timer(0.6, _do_restart)
         self._sync_timer.daemon = True
         self._sync_timer.start()
+
+    def _ensure_daemon_started_if_needed(self) -> None:
+        try:
+            from blink.main import is_daemon_running, ensure_daemon_running
+            if not is_daemon_running():
+                ensure_daemon_running(force_restart=False)
+                GLib.idle_add(self._refresh_readiness_group)
+        except Exception:
+            pass
+
+    def _refresh_readiness_group(self) -> None:
+        if not hasattr(self, "group_readiness"):
+            return
+        for child in self.group_readiness.get_children():
+            self.group_readiness.remove(child)
+
+        from blink.main import is_daemon_running
+        rows = []
+
+        if not KeystrokeInjector.is_available():
+            btn_perm = Gtk.Button(label="Grant Access...")
+            btn_perm.get_style_context().add_class("btn-macos-primary")
+            btn_perm.connect("clicked", self._on_grant_uinput_permissions)
+            rows.append((
+                "Permission needed: Lockscreen keystroke access",
+                "Allow /dev/uinput so Blink can unlock Ubuntu & Kali lockscreens",
+                btn_perm,
+            ))
+
+        has_faces = bool(SecureFaceStore.load_identities())
+        if self.settings.is_face_unlock_enabled and has_faces and not is_daemon_running():
+            btn_start = Gtk.Button(label="Start Service")
+            btn_start.get_style_context().add_class("btn-macos-primary")
+            btn_start.connect("clicked", lambda b: self._start_daemon_from_ui())
+            rows.append((
+                "Background service is stopped",
+                "Blink daemon must run in the background to watch lock & wake events",
+                btn_start,
+            ))
+
+        if is_wayland_session():
+            lbl_wl = Gtk.Label(label="Wayland")
+            lbl_wl.get_style_context().add_class("row-desc")
+            rows.append((
+                "Wayland session detected",
+                "Screen unlock runs on wake/lock; switch to 'Ubuntu on Xorg' for floating notch pill & App Lock",
+                lbl_wl,
+            ))
+
+        if not rows:
+            self.group_readiness.hide()
+            return
+
+        for idx, (title, subtitle, ctrl) in enumerate(rows):
+            self._add_inset_row(self.group_readiness, title, subtitle, ctrl, is_last=(idx == len(rows) - 1))
+        self.group_readiness.show_all()
+
+    def _start_daemon_from_ui(self) -> None:
+        def _bg():
+            from blink.main import ensure_daemon_running
+            ensure_daemon_running(force_restart=True)
+            GLib.idle_add(self._refresh_readiness_group)
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _on_grant_uinput_permissions(self, button: Gtk.Button) -> None:
+        current_user = getpass.getuser()
+        cmd = [
+            "pkexec", "sh", "-c",
+            'modprobe uinput 2>/dev/null || true; '
+            'mkdir -p /etc/udev/rules.d /etc/modules-load.d; '
+            'printf \'KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"\\n\' > /etc/udev/rules.d/99-blink-uinput.rules; '
+            'printf \'uinput\\n\' > /etc/modules-load.d/blink-uinput.conf; '
+            'getent group input >/dev/null || groupadd -r input || true; '
+            'getent group video >/dev/null || groupadd -r video || true; '
+            'usermod -aG input,video "$1" 2>/dev/null || true; '
+            'udevadm control --reload-rules 2>/dev/null || true; '
+            'udevadm trigger --sysname-match=uinput 2>/dev/null || true',
+            "_", current_user,
+        ]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            KeystrokeInjector.warmup()
+            self._refresh_readiness_group()
+            if proc.returncode == 0:
+                if KeystrokeInjector.is_available():
+                    self._sync_daemon_service()
+                    msg = "Keystroke injector permissions granted and active immediately."
+                else:
+                    msg = "Permissions updated! Please log out and log back in once so Linux activates your 'input' & 'video' groups."
+                dialog = Gtk.MessageDialog(
+                    transient_for=self,
+                    flags=Gtk.DialogFlags.MODAL,
+                    message_type=Gtk.MessageType.INFO,
+                    buttons=Gtk.ButtonsType.OK,
+                    text="Permissions Configured",
+                )
+                dialog.format_secondary_text(msg)
+                dialog.run()
+                dialog.destroy()
+        except Exception as e:
+            print(f"[SettingsWindow] Permission setup failed: {e}")
 
     def _on_toggle_face_unlock(self, switch, gparam):
         has_faces = bool(SecureFaceStore.load_identities())
@@ -2484,6 +2610,7 @@ class SettingsWindow(Gtk.Window):
             return
 
         self._update_setting("is_face_unlock_enabled", active)
+        self._refresh_readiness_group()
         if hasattr(self, "lbl_hero_status"):
             self.lbl_hero_status.set_text("● Active (Works immediately)" if active else "● Disabled")
             ctx = self.lbl_hero_status.get_style_context()
@@ -2681,6 +2808,9 @@ class SettingsWindow(Gtk.Window):
                 ctx = self.lbl_hero_status.get_style_context()
                 ctx.remove_class("pill-badge-disabled")
                 ctx.add_class("pill-badge-active")
+        elif identities and self.settings.is_face_unlock_enabled:
+            self._sync_daemon_service()
+        self._refresh_readiness_group()
 
         if self._active_page in ("face_id", "camera", "diagnostics"):
             self._start_vision_pipeline()

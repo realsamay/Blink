@@ -1,17 +1,28 @@
 """
 Cross-distribution Linux Screen Lock and Wake Monitor via D-Bus, X11 idle detection, and systemd-logind.
-Supports Cinnamon (Linux Mint), GNOME, KDE Plasma, MATE, XFCE, and standard systemd sleep/wake.
+Supports Linux Mint (Cinnamon), Ubuntu (GNOME X11/Wayland), Kali Linux (XFCE/xfce4-screensaver/light-locker),
+KDE Plasma, MATE, and standard systemd-logind sleep/wake sessions.
 """
 
 from __future__ import annotations
 
 import ctypes
+import os
+import shutil
 import subprocess
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple, List
 
 from blink.system.platform_info import IS_WINDOWS
+
+
+def is_wayland_session() -> bool:
+    return (
+        os.environ.get("XDG_SESSION_TYPE", "").strip().lower() == "wayland"
+        or bool(os.environ.get("WAYLAND_DISPLAY", "").strip())
+    )
+
 
 if IS_WINDOWS:
     from blink.system.lock_monitor_win import (
@@ -22,6 +33,24 @@ else:
     import pydbus
     from gi.repository import GLib
 
+    SCREENSAVER_SERVICES: List[Tuple[str, str]] = [
+        ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
+        ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+        ("org.xfce.ScreenSaver", "/org/xfce/ScreenSaver"),
+        ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
+        ("org.freedesktop.ScreenSaver", "/ScreenSaver"),
+        ("org.kde.screensaver", "/ScreenSaver"),
+        ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
+    ]
+
+    SCREENSAVER_INTERFACES: Tuple[str, ...] = (
+        "org.cinnamon.ScreenSaver",
+        "org.gnome.ScreenSaver",
+        "org.xfce.ScreenSaver",
+        "org.freedesktop.ScreenSaver",
+        "org.mate.ScreenSaver",
+        "org.kde.screensaver",
+    )
 
     class XScreenSaverInfo(ctypes.Structure):
         _fields_ = [
@@ -32,7 +61,6 @@ else:
             ("idle", ctypes.c_ulong),
             ("eventMask", ctypes.c_ulong),
         ]
-
 
     try:
         _x11 = ctypes.cdll.LoadLibrary("libX11.so.6")
@@ -50,9 +78,8 @@ else:
         _x11_dpy = None
         _x11_root = None
 
-
     def get_system_idle_ms() -> int:
-        """Returns exact user idle time in milliseconds using XScreenSaverQueryInfo (<0.01ms)."""
+        """Returns user idle time in milliseconds via XScreenSaverQueryInfo (<0.01ms on X11)."""
         if not _xss or not _x11_dpy or not _x11_root:
             return 0
         try:
@@ -65,7 +92,9 @@ else:
 
 class LinuxLockMonitor:
     _lock = threading.Lock()
-    _cached_bus = None
+    _cached_session_bus = None
+    _cached_system_bus = None
+    _cached_session_path: Optional[str] = None
 
     def __init__(
         self,
@@ -111,67 +140,132 @@ class LinuxLockMonitor:
             self._poll_thread.join(timeout=0.5)
 
     @classmethod
-    def is_screen_actually_locked(cls) -> bool:
-        """Authoritatively checks screen lock state across supported environments."""
-        # 1. Fast, thread-safe D-Bus query (<1ms)
-        with cls._lock:
+    def _resolve_active_session_path(cls, sys_bus) -> Optional[str]:
+        """Resolves the user's graphical logind session path cleanly even inside systemd --user."""
+        target_uid = os.getuid()
+        best_path: Optional[str] = None
+        try:
+            mgr = sys_bus.get("org.freedesktop.login1", "/org/freedesktop/login1")
+            sessions = mgr.ListSessions()
+            env_sid = os.environ.get("XDG_SESSION_ID", "").strip()
+            for sid, uid, _user, seat, obj_path in sessions:
+                if uid != target_uid:
+                    continue
+                if env_sid and sid == env_sid:
+                    return str(obj_path)
+                try:
+                    sess_obj = sys_bus.get("org.freedesktop.login1", str(obj_path))
+                    s_type = getattr(sess_obj, "Type", "")
+                    s_class = getattr(sess_obj, "Class", "")
+                    s_active = bool(getattr(sess_obj, "Active", False))
+                    if s_class == "user" and s_type in ("x11", "wayland", "mir"):
+                        if s_active or seat:
+                            return str(obj_path)
+                        best_path = str(obj_path)
+                except Exception:
+                    if seat:
+                        best_path = str(obj_path)
+        except Exception:
+            pass
+        return best_path
+
+    @classmethod
+    def _get_logind_locked_hint(cls) -> Optional[bool]:
+        """Checks systemd-logind LockedHint via D-Bus (<1ms) without failing on 'self' in systemd --user."""
+        try:
+            if cls._cached_system_bus is None:
+                cls._cached_system_bus = pydbus.SystemBus()
+            if cls._cached_session_path is None:
+                cls._cached_session_path = cls._resolve_active_session_path(cls._cached_system_bus)
+            if cls._cached_session_path:
+                sess = cls._cached_system_bus.get("org.freedesktop.login1", cls._cached_session_path)
+                return bool(sess.LockedHint)
+        except Exception:
+            cls._cached_system_bus = None
+            cls._cached_session_path = None
+
+        # Subprocess fallback resolving XDG_SESSION_ID first (avoid 'self' inside user service)
+        sid = os.environ.get("XDG_SESSION_ID", "").strip()
+        if not sid and shutil.which("loginctl"):
             try:
-                if cls._cached_bus is None:
-                    cls._cached_bus = pydbus.SessionBus()
-                for service, path in [
-                    ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
-                    ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
-                    ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
-                    ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
-                ]:
+                uid_str = str(os.getuid())
+                res_ls = subprocess.run(
+                    ["loginctl", "list-sessions", "--no-legend"],
+                    capture_output=True,
+                    text=True,
+                    timeout=0.25,
+                )
+                for line in res_ls.stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1] == uid_str:
+                        sid = parts[0]
+                        break
+            except Exception:
+                pass
+        if sid and shutil.which("loginctl"):
+            try:
+                res = subprocess.run(
+                    ["loginctl", "show-session", sid, "-p", "LockedHint"],
+                    capture_output=True,
+                    text=True,
+                    timeout=0.2,
+                )
+                if "LockedHint=yes" in res.stdout:
+                    return True
+                if "LockedHint=no" in res.stdout:
+                    return False
+            except Exception:
+                pass
+        return None
+
+    @classmethod
+    def is_screen_actually_locked(cls) -> bool:
+        """Authoritatively checks screen lock state across Cinnamon, GNOME, XFCE, light-locker, KDE & logind."""
+        with cls._lock:
+            # 1. Fast D-Bus screensaver queries: return True immediately if ANY active screensaver reports locked.
+            # If one returns False, keep checking remaining services & logind (e.g. Kali light-locker!).
+            try:
+                if cls._cached_session_bus is None:
+                    cls._cached_session_bus = pydbus.SessionBus()
+                for service, path in SCREENSAVER_SERVICES:
                     try:
-                        obj = cls._cached_bus.get(service, path)
-                        if hasattr(obj, "GetActive"):
-                            return bool(obj.GetActive())
+                        obj = cls._cached_session_bus.get(service, path)
+                        if hasattr(obj, "GetActive") and bool(obj.GetActive()):
+                            return True
                     except Exception:
                         continue
             except Exception:
-                cls._cached_bus = None
+                cls._cached_session_bus = None
 
-        # 2. Check via loginctl query
-        try:
-            res = subprocess.run(
-                ["loginctl", "show-session", "self", "-p", "LockedHint"],
-                capture_output=True,
-                text=True,
-                timeout=0.2,
-            )
-            if "LockedHint=yes" in res.stdout:
+            # 2. Check systemd-logind LockedHint (covers GNOME Shield, light-locker VT switches, Sway/Wayland)
+            logind_locked = cls._get_logind_locked_hint()
+            if logind_locked is True:
                 return True
-            if "LockedHint=no" in res.stdout:
-                return False
-        except Exception:
-            pass
 
-        # 3. Fallback: cinnamon-screensaver-command -q
-        try:
-            res = subprocess.run(
-                ["cinnamon-screensaver-command", "-q"],
-                capture_output=True,
-                text=True,
-                timeout=0.3,
-            )
-            if "The screensaver is active" in res.stdout:
-                return True
-            if "The screensaver is inactive" in res.stdout:
-                return False
-        except Exception:
-            pass
+        # 3. CLI screensaver fallbacks (Cinnamon, XFCE, XScreenSaver)
+        for cmd, active_marker in [
+            (["cinnamon-screensaver-command", "-q"], "The screensaver is active"),
+            (["xfce4-screensaver-command", "-q"], "The screensaver is active"),
+            (["xscreensaver-command", "-time"], "screen locked"),
+        ]:
+            if shutil.which(cmd[0]):
+                try:
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.25)
+                    if active_marker in (res.stdout or ""):
+                        return True
+                except Exception:
+                    pass
 
         return False
 
     def _poll_loop(self) -> None:
-        """Background watchdog tracking screen lock state and Windows/Super key wakeups."""
+        """Background watchdog tracking screen lock state and Super/idle wakeups."""
         was_idle_while_locked = False
         win_key_was_down = False
+        wayland = is_wayland_session()
 
         while self._running:
-            time.sleep(0.06 if self.is_screen_locked else 0.35)
+            time.sleep(0.08 if self.is_screen_locked else 0.35)
             try:
                 locked = self.is_screen_actually_locked()
                 if locked != self.is_screen_locked:
@@ -179,24 +273,22 @@ class LinuxLockMonitor:
                     was_idle_while_locked = False
                     win_key_was_down = False
 
-                if self.is_screen_locked:
-                    # 1. Windows (Super) key instant wake-up via XQueryKeymap (<0.01ms)
-                    if _x11 and _x11_dpy:
-                        keymap = (ctypes.c_char * 32)()
-                        _x11.XQueryKeymap(_x11_dpy, keymap)
-                        # Keycodes for Super_L (133) and Super_R (134)
-                        super_l = bool(keymap.raw[133 // 8] & (1 << (133 % 8)))
-                        super_r = bool(keymap.raw[134 // 8] & (1 << (134 % 8)))
-                        win_pressed = super_l or super_r
-                        if win_pressed and not win_key_was_down:
-                            win_key_was_down = True
-                            print("[LockMonitor] Windows / Super key pressed on lockscreen! Waking Face ID...")
-                            if self.on_activity:
-                                self.on_activity()
-                        elif not win_pressed:
-                            win_key_was_down = False
+                if self.is_screen_locked and not wayland and _x11 and _x11_dpy:
+                    # 1. Windows (Super) key instant wake-up via XQueryKeymap (<0.01ms on X11)
+                    keymap = (ctypes.c_char * 32)()
+                    _x11.XQueryKeymap(_x11_dpy, keymap)
+                    super_l = bool(keymap.raw[133 // 8] & (1 << (133 % 8)))
+                    super_r = bool(keymap.raw[134 // 8] & (1 << (134 % 8)))
+                    win_pressed = super_l or super_r
+                    if win_pressed and not win_key_was_down:
+                        win_key_was_down = True
+                        print("[LockMonitor] Windows / Super key pressed on lockscreen! Waking Face ID...")
+                        if self.on_activity:
+                            self.on_activity()
+                    elif not win_pressed:
+                        win_key_was_down = False
 
-                    # 2. General mouse/keyboard idle reset
+                    # 2. General mouse/keyboard idle reset on X11
                     idle_ms = get_system_idle_ms()
                     if idle_ms > 2500:
                         was_idle_while_locked = True
@@ -221,7 +313,7 @@ class LinuxLockMonitor:
             print(f"[LockMonitor] SystemBus connection failed: {e}")
             system_bus = None
 
-        # 1. Listen for Screensaver ActiveChanged on official screensaver interfaces
+        # 1. Listen for Screensaver ActiveChanged across Cinnamon, GNOME, XFCE, MATE, KDE, FreeDesktop
         if session_bus is not None:
             def handle_active_changed(*args):
                 try:
@@ -239,12 +331,7 @@ class LinuxLockMonitor:
                 except Exception:
                     pass
 
-            for iface in [
-                "org.cinnamon.ScreenSaver",
-                "org.gnome.ScreenSaver",
-                "org.freedesktop.ScreenSaver",
-                "org.mate.ScreenSaver",
-            ]:
+            for iface in SCREENSAVER_INTERFACES:
                 try:
                     sub = session_bus.subscribe(
                         interface=iface,
@@ -255,7 +342,7 @@ class LinuxLockMonitor:
                 except Exception:
                     pass
 
-        # 2. Listen for systemd PrepareForSleep
+        # 2. Listen for systemd PrepareForSleep AND active session Lock/Unlock/LockedHint/IdleHint
         if system_bus is not None:
             try:
                 def handle_sleep(sleeping: bool):
@@ -279,6 +366,53 @@ class LinuxLockMonitor:
                 self._subscriptions.append(sub_sleep)
             except Exception as e:
                 print(f"[LockMonitor] Failed to subscribe to PrepareForSleep: {e}")
+
+            try:
+                sess_path = self._resolve_active_session_path(system_bus)
+                if sess_path:
+                    def _on_sess_props(*args):
+                        try:
+                            if len(args) > 4 and isinstance(args[4], (list, tuple)) and len(args[4]) >= 2:
+                                changed = args[4][1]
+                                if isinstance(changed, dict):
+                                    if "LockedHint" in changed:
+                                        self._on_screensaver_active_changed(bool(changed["LockedHint"]))
+                                    if "IdleHint" in changed and not bool(changed["IdleHint"]) and self.is_screen_locked:
+                                        print("[LockMonitor] logind session became active while locked; waking Face ID...")
+                                        if self.on_activity:
+                                            self.on_activity()
+                        except Exception:
+                            pass
+
+                    self._subscriptions.append(
+                        system_bus.subscribe(
+                            sender="org.freedesktop.login1",
+                            object=sess_path,
+                            iface="org.freedesktop.DBus.Properties",
+                            signal="PropertiesChanged",
+                            signal_fired=_on_sess_props,
+                        )
+                    )
+                    self._subscriptions.append(
+                        system_bus.subscribe(
+                            sender="org.freedesktop.login1",
+                            object=sess_path,
+                            iface="org.freedesktop.login1.Session",
+                            signal="Lock",
+                            signal_fired=lambda *args: self._on_screensaver_active_changed(True),
+                        )
+                    )
+                    self._subscriptions.append(
+                        system_bus.subscribe(
+                            sender="org.freedesktop.login1",
+                            object=sess_path,
+                            iface="org.freedesktop.login1.Session",
+                            signal="Unlock",
+                            signal_fired=lambda *args: self._on_screensaver_active_changed(False),
+                        )
+                    )
+            except Exception as e:
+                print(f"[LockMonitor] Session lock signal setup notice: {e}")
 
         self._loop = GLib.MainLoop()
         try:

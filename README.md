@@ -13,12 +13,12 @@
   <img src="https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows-0078D6?style=flat" alt="Supported Platforms: Linux and Windows" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Offline-30D158?style=flat" alt="100% Offline Biometrics" />
   <img src="https://img.shields.io/badge/Encryption-AES--256--GCM-1C1C1E?style=flat" alt="AES-256-GCM Encryption" />
-  <img src="https://img.shields.io/badge/Release-v2.2.11-0A84FF?style=flat" alt="Latest Release v2.2.11" />
+  <img src="https://img.shields.io/badge/Release-v2.2.12-0A84FF?style=flat" alt="Latest Release v2.2.12" />
   <img src="https://img.shields.io/badge/License-AGPLv3-0568FD?style=flat" alt="License AGPL-3.0" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.11/blink_2.2.11_amd64.deb">
+  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.12/blink_2.2.12_amd64.deb">
     <img src="https://img.shields.io/badge/Download%20.deb-Linux%20x64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download .deb for Linux" />
   </a>
   &nbsp;
@@ -67,7 +67,7 @@ Website: [https://blink-faceunlock.vercel.app](https://blink-faceunlock.vercel.a
 
 ## Comparison: Blink vs. Howdy vs. Windows Hello
 
-| Feature | Blink (v2.2.11) | Howdy | Windows Hello |
+| Feature | Blink (v2.2.12) | Howdy | Windows Hello |
 | :--- | :--- | :--- | :--- |
 | **Linux Support** | Cinnamon, GNOME, KDE, XFCE, MATE | PAM-based distros | Not supported |
 | **Windows 10/11 Support** | Native Win32 overlay & `SendInput` | Not supported | Native OS |
@@ -122,8 +122,8 @@ See [docs/how_it_works.md](docs/how_it_works.md) for the subsystem deep dive and
 
 #### Option A: Self-Contained Debian Package (`.deb`) — Recommended
 ```bash
-wget https://github.com/realsamay/Blink/releases/download/v2.2.11/blink_2.2.11_amd64.deb
-sudo apt install ./blink_2.2.11_amd64.deb
+wget https://github.com/realsamay/Blink/releases/download/v2.2.12/blink_2.2.12_amd64.deb
+sudo apt install ./blink_2.2.12_amd64.deb
 ```
 The `.deb` installer bundles an isolated Python 3.11 runtime with OpenCV, ONNX Runtime, D-Bus, cryptography, evdev, PyGObject, and the offline ONNX models pre-installed—zero external `pip` or OpenCV setup required.
 
@@ -209,7 +209,7 @@ Blink Lock & Updates:
 Blink is an offline desktop biometric authentication application for Linux and Windows that unlocks your lockscreen, applications, files, and folders using on-device facial recognition instead of cloud servers.
 
 ### How can I get Apple Face ID or Windows Hello on Linux?
-You can install Blink via the self-contained `blink_2.2.11_amd64.deb` on Debian/Ubuntu/Mint-based distributions, add your user to the `video` group if prompted, enroll your face in `blink settings`, and enable `blink.service`. It works with regular laptop webcams as well as IR cameras.
+You can install Blink via the self-contained `blink_2.2.12_amd64.deb` on Debian/Ubuntu/Mint/Kali distributions, enroll your face and password in `blink settings`, and Blink automatically enables its background service and permissions. It works with regular laptop webcams as well as IR cameras.
 
 ### How is Blink different from Howdy?
 Unlike Howdy, which focuses strictly on Linux PAM authentication and works best with IR emitters, Blink works across standard RGB webcams on both Linux and Windows, includes 5-cue anti-spoofing liveness detection, features a floating Dynamic Island UI with smooth password morphing, provides per-app and AES-256-GCM folder/file locking (`Blink Lock`), and updates in-app.

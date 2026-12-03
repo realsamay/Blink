@@ -105,9 +105,25 @@ class LinuxKeystrokeInjector:
         threading.Thread(target=_bg_init, daemon=True, name="BlinkUInputWarmup").start()
 
     @classmethod
+    def wake_screen(cls) -> bool:
+        """Emits a harmless Shift tap to wake dimmed displays and dismiss GNOME/XFCE lock curtains."""
+        ui = cls.get_uinput()
+        if not ui:
+            return False
+        try:
+            ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTSHIFT, 1)
+            ui.syn()
+            time.sleep(0.01)
+            ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTSHIFT, 0)
+            ui.syn()
+            return True
+        except Exception:
+            return False
+
+    @classmethod
     def type_password(cls, password: str, clear_field_first: bool = True) -> bool:
         """
-        Instantly emits virtual keyboard strokes to type the password and press Enter (< 30ms total).
+        Instantly emits virtual keyboard strokes to type the password and press Enter (< 50ms total).
         """
         ui = cls.get_uinput()
         if not ui:
@@ -120,20 +136,20 @@ class LinuxKeystrokeInjector:
                 ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTCTRL, 1)
                 ui.write(ecodes.EV_KEY, ecodes.KEY_A, 1)
                 ui.syn()
-                time.sleep(0.003)
+                time.sleep(0.008)
                 ui.write(ecodes.EV_KEY, ecodes.KEY_A, 0)
                 ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTCTRL, 0)
                 ui.syn()
-                time.sleep(0.003)
+                time.sleep(0.008)
 
                 ui.write(ecodes.EV_KEY, ecodes.KEY_BACKSPACE, 1)
                 ui.syn()
-                time.sleep(0.003)
+                time.sleep(0.008)
                 ui.write(ecodes.EV_KEY, ecodes.KEY_BACKSPACE, 0)
                 ui.syn()
-                time.sleep(0.004)
+                time.sleep(0.012)
 
-            # High-speed virtual key emission
+            # High-speed virtual key emission reliable across X11, GNOME Wayland, and XFCE/LightDM
             for char in password:
                 if char not in CHAR_MAP:
                     continue
@@ -142,23 +158,25 @@ class LinuxKeystrokeInjector:
                 if shift:
                     ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTSHIFT, 1)
                     ui.syn()
+                    time.sleep(0.002)
 
                 ui.write(ecodes.EV_KEY, keycode, 1)
                 ui.syn()
-                time.sleep(0.002)
+                time.sleep(0.004)
                 ui.write(ecodes.EV_KEY, keycode, 0)
                 ui.syn()
-                time.sleep(0.001)
+                time.sleep(0.003)
 
                 if shift:
                     ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTSHIFT, 0)
                     ui.syn()
+                    time.sleep(0.002)
 
             # Press Enter / Return
-            time.sleep(0.004)
+            time.sleep(0.015)
             ui.write(ecodes.EV_KEY, ecodes.KEY_ENTER, 1)
             ui.syn()
-            time.sleep(0.003)
+            time.sleep(0.008)
             ui.write(ecodes.EV_KEY, ecodes.KEY_ENTER, 0)
             ui.syn()
 

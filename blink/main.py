@@ -34,6 +34,79 @@ from blink.core.config import BlinkSettings, CONFIG_DIR
 from blink.core.crypto import SecureCredentialManager, SecureFaceStore
 
 
+def is_daemon_running() -> bool:
+    """Checks non-destructively whether another Blink daemon holds ~/.config/blink/blink.lock."""
+    if IS_WINDOWS:
+        return False
+    import fcntl
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = CONFIG_DIR / "blink.lock"
+    try:
+        with open(lock_path, "a+") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(f, fcntl.LOCK_UN)
+                return False
+            except (IOError, BlockingIOError):
+                return True
+    except Exception:
+        return False
+
+
+def ensure_daemon_running(force_restart: bool = False) -> bool:
+    """Ensures background Blink daemon & login autostart are enabled across systemd and XFCE/Kali sessions."""
+    if IS_WINDOWS:
+        return False
+    try:
+        setup_autostart()
+    except Exception:
+        pass
+
+    try:
+        subprocess.run(
+            [
+                "systemctl", "--user", "import-environment",
+                "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XAUTHORITY",
+            ],
+            capture_output=True,
+            timeout=2.0,
+        )
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, timeout=2.0)
+        if force_restart:
+            subprocess.run(["systemctl", "--user", "reset-failed", "blink.service"], capture_output=True, timeout=2.0)
+            subprocess.run(["systemctl", "--user", "enable", "--now", "blink.service"], capture_output=True, timeout=3.0)
+            subprocess.run(["systemctl", "--user", "restart", "blink.service"], capture_output=True, timeout=3.0)
+        else:
+            subprocess.run(["systemctl", "--user", "enable", "--now", "blink.service"], capture_output=True, timeout=3.0)
+        import time
+        time.sleep(0.25)
+        if is_daemon_running():
+            return True
+    except Exception:
+        pass
+
+    # Direct detached launch fallback for non-systemd desktop sessions (e.g. LightDM / Kali without user systemd)
+    if force_restart or not is_daemon_running():
+        try:
+            bin_path, _, _ = _resolve_linux_cli_and_icons()
+            cmd = [str(bin_path), "daemon"] if Path(bin_path).exists() else [sys.executable, str(ROOT_DIR / "blink" / "main.py"), "daemon"]
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            log_file = open(CONFIG_DIR / "daemon.log", "a", encoding="utf-8")
+            subprocess.Popen(
+                cmd,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            import time
+            time.sleep(0.3)
+        except Exception as e:
+            print(f"[Blink] Notice: Could not auto-start daemon directly: {e}")
+
+    return is_daemon_running()
+
+
 def acquire_single_instance_lock():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     if IS_WINDOWS:
@@ -180,7 +253,13 @@ def run_status():
     print(f"Active Triggers:        {', '.join(settings.unlock_triggers)}")
     cam_str = f"Device Index {settings.camera_index} (DirectShow)" if IS_WINDOWS else f"/dev/video{settings.camera_index}"
     print(f"Camera Device Index:    {cam_str}")
-    inj_str = "Available (Win32 SendInput API)" if IS_WINDOWS else ("Available (/dev/uinput writable)" if KeystrokeInjector.is_available() else "NOT Available")
+    if not IS_WINDOWS:
+        sess_type = os.environ.get("XDG_SESSION_TYPE", "unknown")
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "unknown")
+        print(f"Session / Desktop:      {sess_type} / {desktop}")
+        daemon_state = "RUNNING" if is_daemon_running() else "NOT Running (toggle Face Unlock in Settings or run 'blink daemon')"
+        print(f"Background Daemon:      {daemon_state}")
+    inj_str = "Available (Win32 SendInput API)" if IS_WINDOWS else ("Available (/dev/uinput writable)" if KeystrokeInjector.is_available() else "NOT Available (grant permissions in Settings -> Face ID)")
     print(f"Keystroke Injection:    {inj_str}")
     print(f"Password Stored:        {'YES (AES-256-GCM)' if SecureCredentialManager.has_stored_password() else 'NO'}")
 

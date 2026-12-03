@@ -408,6 +408,9 @@ class FaceUnlockCoordinator:
             for service, path in [
                 ("org.cinnamon.ScreenSaver", "/org/cinnamon/ScreenSaver"),
                 ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver"),
+                ("org.xfce.ScreenSaver", "/org/xfce/ScreenSaver"),
+                ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"),
+                ("org.mate.ScreenSaver", "/org/mate/ScreenSaver"),
             ]:
                 try:
                     obj = bus.get(service, path)
@@ -418,6 +421,7 @@ class FaceUnlockCoordinator:
                     continue
         except Exception:
             pass
+        KeystrokeInjector.wake_screen()
 
     def _handle_sleep(self) -> None:
         self.cancel_scan()
@@ -725,6 +729,9 @@ class FaceUnlockCoordinator:
                     if LockMonitor.is_screen_actually_locked():
                         password = SecureCredentialManager.read_password()
                         if password:
+                            # Ensure GNOME/XFCE curtain has revealed & focused the password entry
+                            KeystrokeInjector.wake_screen()
+                            time.sleep(0.18)
                             KeystrokeInjector.type_password(password)
                     elif force:
                         # For desktop preview test-scan, allow user to admire the completed animation

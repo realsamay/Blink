@@ -50,6 +50,11 @@
     <keyword>lockscreen</keyword>
   </keywords>
   <releases>
+    <release version="2.2.12" date="2026-12-03">
+      <description>
+        <p>Full Ubuntu (GNOME/Wayland &amp; Xorg) and Kali Linux (XFCE / xfce4-screensaver / light-locker) compatibility fixes: multi-backend logind + XFCE screen-lock detection, Shift curtain wake + tuned keystroke injection, Wayland window guards in Dynamic Notch overlay, automatic daemon startup with in-app permission setup, and updated udev uaccess rules in .deb packaging.</p>
+      </description>
+    </release>
     <release version="2.2.11" date="2026-12-03">
       <description>
         <p>Self-contained Linux .deb packaging bundling a relocatable Python 3.11 runtime with OpenCV, ONNX Runtime, D-Bus, cryptography, evdev, PyGObject, and 106-point landmark models pre-installed; plus fixed .deb desktop entry and V4L2 device probing paths.</p>
