@@ -50,6 +50,11 @@
     <keyword>lockscreen</keyword>
   </keywords>
   <releases>
+    <release version="2.2.11" date="2026-12-03">
+      <description>
+        <p>Self-contained Linux .deb packaging bundling a relocatable Python 3.11 runtime with OpenCV, ONNX Runtime, D-Bus, cryptography, evdev, PyGObject, and 106-point landmark models pre-installed; plus fixed .deb desktop entry and V4L2 device probing paths.</p>
+      </description>
+    </release>
     <release version="2.2.10" date="2026-11-25">
       <description>
         <p>Exact Figma 200x180 password entry pill layout with centered 170x38 input box, crisp placeholder, and persistent 0.7 opacity cross button at (163, 23); fix X11 64-bit display pointer segfault in unminimize_x11_window so unlocked apps pop directly into foreground over the current window; and eliminate password-submit unlock latency via pre-warmed key cache and async metadata/notification dispatch.</p>

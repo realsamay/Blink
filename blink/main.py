@@ -419,6 +419,30 @@ def run_list_locked() -> None:
     print("=" * 55)
 
 
+def _resolve_linux_cli_and_icons():
+    """Resolves the active blink CLI binary and bundled icon assets for source or .deb installs."""
+    import shutil
+
+    system_bin = Path("/usr/bin/blink")
+    if ROOT_DIR == Path("/usr/lib/blink") and system_bin.exists():
+        bin_path = system_bin
+    else:
+        which_bin = shutil.which("blink")
+        local_bin = ROOT_DIR / "bin" / "blink"
+        if local_bin.exists():
+            bin_path = local_bin
+        elif which_bin:
+            bin_path = Path(which_bin)
+        else:
+            bin_path = system_bin if system_bin.exists() else local_bin
+
+    icon_path = ROOT_DIR / "blink" / "resources" / "appicon.png"
+    if not icon_path.exists():
+        icon_path = ROOT_DIR / "blink" / "resources" / "final.png"
+    svg_icon = ROOT_DIR / "blink" / "resources" / "blink-logo.svg"
+    return bin_path, icon_path, svg_icon
+
+
 def install_desktop_entry():
     """Installs Blink into the system application menu and user desktop."""
     if IS_WINDOWS:
@@ -440,9 +464,7 @@ def install_desktop_entry():
 
     app_dir = Path.home() / ".local" / "share" / "applications"
     app_dir.mkdir(parents=True, exist_ok=True)
-    bin_path = Path.home() / "blink" / "bin" / "blink"
-    icon_path = Path.home() / "blink" / "blink" / "resources" / "appicon.png"
-    svg_icon = Path.home() / "blink" / "blink" / "resources" / "blink-logo.svg"
+    bin_path, icon_path, svg_icon = _resolve_linux_cli_and_icons()
 
     # Install icons into hicolor at all standard resolutions
     hicolor_base = Path.home() / ".local" / "share" / "icons" / "hicolor"
@@ -537,8 +559,7 @@ def setup_autostart():
     autostart_dir.mkdir(parents=True, exist_ok=True)
 
     desktop_file = autostart_dir / "blink.desktop"
-    bin_path = Path.home() / "blink" / "bin" / "blink"
-    icon_path = Path.home() / "blink" / "blink" / "resources" / "appicon.png"
+    bin_path, icon_path, _ = _resolve_linux_cli_and_icons()
 
     content = f"""[Desktop Entry]
 Type=Application

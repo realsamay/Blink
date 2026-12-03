@@ -4,43 +4,122 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build/deb"
+CACHE_DIR="${PROJECT_ROOT}/build/cache"
 DIST_DIR="${PROJECT_ROOT}/dist"
-VERSION="2.2.10"
+VERSION="2.2.11"
 PKG_NAME="blink_${VERSION}_amd64"
 STAGE_DIR="${BUILD_DIR}/${PKG_NAME}"
 
-echo "=== Building Blink ${VERSION} Debian/Ubuntu (.deb) Package ==="
+PYTHON_STANDALONE_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.11.18%2B20261201-x86_64-unknown-linux-gnu-install_only.tar.gz"
+PYTHON_TARBALL="${CACHE_DIR}/cpython-3.11.18-x86_64-install_only.tar.gz"
+
+echo "=== Building Self-Contained Blink ${VERSION} Debian/Ubuntu (.deb) Package ==="
+
+for tool in curl tar dpkg-deb pkg-config gcc; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+        echo "[!] Missing required build tool: ${tool}" >&2
+        exit 1
+    fi
+done
+
+if ! pkg-config --exists gobject-introspection-1.0 cairo; then
+    echo "[!] Missing system development headers for PyGObject/pycairo." >&2
+    echo "    Install them with: sudo apt-get install -y libgirepository1.0-dev libcairo2-dev pkg-config gcc" >&2
+    exit 1
+fi
 
 rm -rf "${STAGE_DIR}"
+mkdir -p "${CACHE_DIR}" "${DIST_DIR}"
 mkdir -p "${STAGE_DIR}/DEBIAN"
 mkdir -p "${STAGE_DIR}/usr/bin"
 mkdir -p "${STAGE_DIR}/usr/lib/blink"
 mkdir -p "${STAGE_DIR}/usr/share/applications"
 mkdir -p "${STAGE_DIR}/usr/lib/systemd/user"
-mkdir -p "${DIST_DIR}"
 
-# 1. Copy Blink core application code
+# 1. Embed standalone relocatable Python 3.11 runtime + all Blink dependencies
+echo "[*] Preparing relocatable Python 3.11 runtime..."
+if [ ! -s "${PYTHON_TARBALL}" ] || ! gzip -t "${PYTHON_TARBALL}" 2>/dev/null; then
+    echo "[*] Downloading python-build-standalone (3.11.18)..."
+    curl -fsSL --retry 3 "${PYTHON_STANDALONE_URL}" -o "${PYTHON_TARBALL}.tmp"
+    mv "${PYTHON_TARBALL}.tmp" "${PYTHON_TARBALL}"
+fi
+
+tar -xzf "${PYTHON_TARBALL}" -C "${STAGE_DIR}/usr/lib/blink"
+BUNDLED_PY_DIR="${STAGE_DIR}/usr/lib/blink/python"
+BUNDLED_PY="${BUNDLED_PY_DIR}/bin/python3"
+
+echo "[*] Installing bundled runtime packages (OpenCV, ONNX Runtime, Cryptography, D-Bus, Evdev, GTK bindings)..."
+mkdir -p "${CACHE_DIR}/pip"
+CC="${CC:-gcc}" CXX="${CXX:-g++}" PIP_CACHE_DIR="${CACHE_DIR}/pip" "${BUNDLED_PY}" -m pip install --disable-pip-version-check \
+    "opencv-python-headless>=4.8.0" \
+    "onnxruntime>=1.16.0" \
+    "numpy>=1.24.0" \
+    "cryptography>=41.0.0" \
+    "pydbus>=0.6.0" \
+    "evdev>=1.6.0" \
+    "python-pam>=2.0.2" \
+    "Pillow>=10.0.0" \
+    "pycairo>=1.20.0" \
+    "PyGObject>=3.42.0,<3.51.0"
+
+echo "[*] Verifying bundled Python imports..."
+GI_TYPELIB_PATH="/usr/lib/x86_64-linux-gnu/girepository-1.0:/usr/lib/girepository-1.0:/usr/lib64/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}" \
+    "${BUNDLED_PY}" -c "
+import cv2, onnxruntime, numpy, cryptography, pydbus, evdev, pam, PIL, cairo, gi
+assert hasattr(cv2, 'FaceDetectorYN'), 'cv2.FaceDetectorYN missing!'
+from pathlib import Path
+if any(Path(d, 'Gtk-3.0.typelib').exists() for d in ['/usr/lib/x86_64-linux-gnu/girepository-1.0', '/usr/lib/girepository-1.0']):
+    gi.require_version('Gtk', '3.0')
+    gi.require_version('Gdk', '3.0')
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import Gtk, Gdk, GLib, GdkPixbuf, Gio
+    print('Bundled runtime + GTK verified:', cv2.__version__, onnxruntime.__version__)
+else:
+    print('Bundled runtime verified (GTK typelibs checked on target install):', cv2.__version__, onnxruntime.__version__)
+"
+
+echo "[*] Trimming build-only headers, test suites, and packaging caches..."
+rm -rf \
+    "${BUNDLED_PY_DIR}/include" \
+    "${BUNDLED_PY_DIR}/share" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/test" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/idlelib" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/tkinter" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/turtledemo" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/ensurepip" \
+    "${BUNDLED_PY_DIR}/lib/python3.11/site-packages/"{pip,pip-*,setuptools,setuptools-*,wheel,wheel-*,_distutils_hack,distutils-precedence.pth} \
+    "${BUNDLED_PY_DIR}/lib/pkgconfig"
+find "${BUNDLED_PY_DIR}" -name "*.a" -delete 2>/dev/null || true
+
+# 2. Copy Blink core application code
 echo "[*] Copying core application code..."
 cp -r "${PROJECT_ROOT}/blink" "${STAGE_DIR}/usr/lib/blink/"
-find "${STAGE_DIR}/usr/lib/blink" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+find "${STAGE_DIR}/usr/lib/blink/blink" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+"${BUNDLED_PY}" -m compileall -q "${STAGE_DIR}/usr/lib/blink/blink"
 
-# 2. Copy production neural models
-echo "[*] Copying neural models (YuNet + ArcFace MobileFaceNet)..."
+# 3. Copy production neural models
+echo "[*] Copying neural models (YuNet + ArcFace + 106-point landmarks)..."
 mkdir -p "${STAGE_DIR}/usr/lib/blink/models"
 cp "${PROJECT_ROOT}/models/face_detection_yunet.onnx" "${STAGE_DIR}/usr/lib/blink/models/"
 cp "${PROJECT_ROOT}/models/w600k_mbf.onnx" "${STAGE_DIR}/usr/lib/blink/models/"
+if [ -f "${PROJECT_ROOT}/models/2d106det.onnx" ]; then
+    cp "${PROJECT_ROOT}/models/2d106det.onnx" "${STAGE_DIR}/usr/lib/blink/models/"
+fi
 
-# 3. Create /usr/bin/blink entrypoint launcher
+# 4. Create /usr/bin/blink executable wrapper
 echo "[*] Creating /usr/bin/blink executable wrapper..."
 cat << 'EOF' > "${STAGE_DIR}/usr/bin/blink"
 #!/usr/bin/env bash
 export PYTHONUNBUFFERED=1
-export PYTHONPATH="/usr/lib/blink:${PYTHONPATH}"
+export PYTHONPATH="/usr/lib/blink${PYTHONPATH:+:$PYTHONPATH}"
+export GI_TYPELIB_PATH="/usr/lib/x86_64-linux-gnu/girepository-1.0:/usr/lib/girepository-1.0:/usr/lib64/girepository-1.0${GI_TYPELIB_PATH:+:$GI_TYPELIB_PATH}"
 
-if /usr/bin/python3 -c "import cv2, gi, onnxruntime" 2>/dev/null; then
-    PY_BIN="/usr/bin/python3"
+if [ -x "/usr/lib/blink/python/bin/python3" ]; then
+    PY_BIN="/usr/lib/blink/python/bin/python3"
 elif [ -f "/usr/lib/blink/.venv/bin/python" ]; then
     PY_BIN="/usr/lib/blink/.venv/bin/python"
+elif /usr/bin/python3 -c "import cv2, gi, onnxruntime, pydbus" 2>/dev/null; then
+    PY_BIN="/usr/bin/python3"
 elif [ -f "$HOME/.local/share/blink/venv/bin/python" ]; then
     PY_BIN="$HOME/.local/share/blink/venv/bin/python"
 elif [ -f "$HOME/blink/.venv/bin/python" ]; then
@@ -53,7 +132,7 @@ exec "${PY_BIN}" -u /usr/lib/blink/blink/main.py "$@"
 EOF
 chmod 0755 "${STAGE_DIR}/usr/bin/blink"
 
-# 4. Create desktop application launcher
+# 5. Create desktop application launcher
 echo "[*] Creating desktop application menu entry..."
 cat << 'EOF' > "${STAGE_DIR}/usr/share/applications/blink.desktop"
 [Desktop Entry]
@@ -81,7 +160,7 @@ Exec=/usr/bin/blink test-scan
 EOF
 chmod 0644 "${STAGE_DIR}/usr/share/applications/blink.desktop"
 
-# 5. Create systemd user service
+# 6. Create systemd user service
 echo "[*] Creating systemd user service..."
 cat << 'EOF' > "${STAGE_DIR}/usr/lib/systemd/user/blink.service"
 [Unit]
@@ -100,7 +179,7 @@ WantedBy=graphical-session.target
 EOF
 chmod 0644 "${STAGE_DIR}/usr/lib/systemd/user/blink.service"
 
-# 5b. Install Nemo Actions & MIME Associations for Blink Lock
+# 6b. Install Nemo Actions & MIME Associations for Blink Lock
 echo "[*] Installing file manager context actions and MIME types..."
 mkdir -p "${STAGE_DIR}/usr/share/nemo/actions"
 cat << 'EOF' > "${STAGE_DIR}/usr/share/nemo/actions/blink_lock.nemo_action"
@@ -170,22 +249,11 @@ NoDisplay=true
 EOF
 chmod 0644 "${STAGE_DIR}/usr/share/applications/blink-unlock.desktop"
 
-# 6. Install scalable and multi-res icons
+# 7. Install scalable and multi-res icons (using bundled cv2)
 echo "[*] Installing icons..."
 ICON_SRC="${PROJECT_ROOT}/blink/resources/final.png"
-PY_BIN="${PROJECT_ROOT}/.venv/bin/python"
-if [ ! -f "${PY_BIN}" ]; then
-    if /usr/bin/python3 -c "import cv2" 2>/dev/null; then
-        PY_BIN="/usr/bin/python3"
-    elif python3 -c "import cv2" 2>/dev/null; then
-        PY_BIN="python3"
-    else
-        PY_BIN="python3"
-    fi
-fi
-
 if [ -f "${ICON_SRC}" ]; then
-    "${PY_BIN}" -c "
+    "${BUNDLED_PY}" -c "
 import cv2, os
 src = '${ICON_SRC}'
 img = cv2.imread(src, cv2.IMREAD_UNCHANGED)
@@ -203,7 +271,7 @@ if [ -f "${SVG_SRC}" ]; then
     cp "${SVG_SRC}" "${STAGE_DIR}/usr/share/icons/hicolor/scalable/apps/blink.svg"
 fi
 
-# 7. Create DEBIAN/control file
+# 8. Create DEBIAN/control file (zero host python3-* dependency requirements)
 echo "[*] Writing DEBIAN/control..."
 INSTALLED_SIZE=$(du -sk "${STAGE_DIR}" | cut -f1)
 
@@ -215,17 +283,15 @@ Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: Samay <realsamay@users.noreply.github.com>
-Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, python3-opencv, python3-numpy, python3-cryptography, python3-evdev, libxss1, libx11-6
-Recommends: python3-pip
+Depends: libc6 (>= 2.31), gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0, libcairo2, libcairo-gobject2, libgirepository-1.0-1, librsvg2-common, libxss1, libx11-6, libevdev2, libpam0g
 Homepage: https://github.com/realsamay/Blink
 Description: Native Face ID & Biometric Screen Unlock for Linux
- Blink brings Apple-style biometric Face ID to Linux desktops.
- It unlocks your system in milliseconds when you wake your PC, open
- your laptop lid, or touch your keyboard/mouse at the lockscreen.
+ Blink brings Apple-style biometric Face ID to Linux desktops with a
+ self-contained Python 3.11 + OpenCV + ONNX Runtime environment bundled inside.
  Completely on-device, hands-free, and private with zero cloud telemetry.
 EOF
 
-# 8. Create DEBIAN/postinst script
+# 9. Create DEBIAN/postinst script
 echo "[*] Writing DEBIAN/postinst..."
 cat << 'EOF' > "${STAGE_DIR}/DEBIAN/postinst"
 #!/bin/sh
@@ -234,6 +300,7 @@ set -e
 # Setup persistent uinput udev rule so non-root users can inject keystrokes
 RULE_FILE="/etc/udev/rules.d/99-blink-uinput.rules"
 if [ ! -f "$RULE_FILE" ]; then
+    mkdir -p /etc/udev/rules.d
     echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' > "$RULE_FILE"
     udevadm control --reload-rules 2>/dev/null || true
     udevadm trigger 2>/dev/null || true
@@ -249,18 +316,19 @@ fi
 if which gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor || true
 fi
-
+EOF
+cat << EOF >> "${STAGE_DIR}/DEBIAN/postinst"
 echo "=========================================================="
 echo " Blink Face ID v${VERSION} installed successfully!"
-echo " 1. Run 'blink settings' to enroll your face & password."
+echo " 1. Open 'Blink' from your app menu or run 'blink settings'."
 echo " 2. Run 'systemctl --user enable --now blink.service'"
 echo "=========================================================="
 exit 0
 EOF
 chmod 0755 "${STAGE_DIR}/DEBIAN/postinst"
 
-# 9. Build package using dpkg-deb
-echo "[*] Packaging .deb archive..."
+# 10. Package final .deb
+echo "[*] Packaging self-contained .deb archive..."
 dpkg-deb --build --root-owner-group "${STAGE_DIR}" "${DIST_DIR}/${PKG_NAME}.deb"
 
 echo "[✓] Successfully built: ${DIST_DIR}/${PKG_NAME}.deb"

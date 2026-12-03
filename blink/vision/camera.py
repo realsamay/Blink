@@ -6,6 +6,7 @@ Captures frames asynchronously in a dedicated worker thread, preventing I/O bloc
 from __future__ import annotations
 
 import glob
+import os
 import sys
 import threading
 import time

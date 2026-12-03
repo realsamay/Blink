@@ -11,29 +11,44 @@ permissions:
 
 jobs:
   # -------------------------------------------------------------
-  # Job 1: Build Linux .deb Package
+  # Job 1: Build & Verify Self-Contained Linux .deb Package
   # -------------------------------------------------------------
   build-linux:
     name: Build Linux .deb
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install build dependencies
+      - name: Install Debian build & introspection headers
         run: |
-          python -m pip install --upgrade pip
-          pip install opencv-python-headless pillow
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev curl pkg-config gcc libgirepository1.0-dev libcairo2-dev
 
-      - name: Build Debian Package (.deb)
+      - name: Build Self-Contained Debian Package (.deb)
         run: |
           chmod +x packaging/linux/build_deb.sh
           ./packaging/linux/build_deb.sh
+
+      - name: Verify .deb Installs & Launches on Clean Ubuntu (22.04 & 24.04)
+        run: |
+          for img in ubuntu:22.04 ubuntu:24.04; do
+            echo "=== Verifying .deb on clean ${img} ==="
+            docker run --rm -v "${{ github.workspace }}/dist:/work/dist:ro" "${img}" bash -euo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq /work/dist/blink_*_amd64.deb xvfb dbus-x11
+              test -x /usr/lib/blink/python/bin/python3
+              blink --help >/dev/null
+              blink status
+              set +e
+              xvfb-run -a timeout 5 blink settings
+              rc=$?
+              set -e
+              test "$rc" -eq 124 -o "$rc" -eq 0
+              echo "Verified clean launch on '"${img}"'"
+            '
+          done
 
       - name: Upload Linux .deb Artifact
         uses: actions/upload-artifact@v4
@@ -144,11 +159,11 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
           else
-            echo "tag=v2.2.10" >> $GITHUB_OUTPUT
+            echo "tag=v2.2.11" >> $GITHUB_OUTPUT
           fi
           TAG_VAL="${{ github.ref }}"
           TAG_VAL="${TAG_VAL#refs/tags/}"
-          if [[ ! "$TAG_VAL" == v* ]]; then TAG_VAL="v2.2.10"; fi
+          if [[ ! "$TAG_VAL" == v* ]]; then TAG_VAL="v2.2.11"; fi
           echo "ver=${TAG_VAL#v}" >> $GITHUB_OUTPUT
       - name: Publish or Update GitHub Release
         uses: softprops/action-gh-release@v2
@@ -170,11 +185,10 @@ jobs:
             - **🐧 Linux (Debian, Ubuntu, Mint)**: [`blink_${{ steps.tag_info.outputs.ver }}_amd64.deb`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/blink_${{ steps.tag_info.outputs.ver }}_amd64.deb)
             - **🪟 Windows (10/11 64-bit)**: [`Blink-Setup-x64.exe`](https://github.com/realsamay/Blink/releases/download/${{ steps.tag_info.outputs.tag }}/Blink-Setup-x64.exe)
             
-            #### ✨ Highlights:
-            - 100% On-Device & Private (YuNet CNN + ArcFace 512-D MobileFaceNet)
-            - Multi-cue anti-spoofing heuristics (glare, bezels, 3D planar homography)
-            - 100×100 px obsidian black squircle with 22px hardware rounded corners
-            - Sub-25ms keystroke injection on Linux (`/dev/uinput`), sub-5ms on Windows (`SendInput`)
-            - Focus-safe Windows architecture (`WS_EX_NOACTIVATE`)
+            #### ✨ Highlights (${{ steps.tag_info.outputs.tag }}):
+            - **Self-Contained Linux `.deb` Bundle**: Embeds an isolated relocatable Python 3.11 runtime with `opencv-python-headless`, `onnxruntime`, `pydbus`, `cryptography`, `evdev`, `python-pam`, `pycairo`, and `PyGObject` pre-installed—works out of the box on clean Ubuntu 22.04/24.04+, Debian, Linux Mint, and Chromebook Linux with zero missing Python or OpenCV packages.
+            - **Desktop Launcher & Autostart Fix**: Resolves `/usr/bin/blink` dynamically instead of hardcoding developer home paths, preventing broken menu shortcuts after launch.
+            - **Full Offline Neural Models**: Bundles YuNet detection, ArcFace 512-D embeddings, and `2d106det.onnx` 106-point landmark mesh directly in the package.
+            - **Linux Camera Stability**: Adds missing `os` import in `CameraManager.list_devices()` for V4L2 capability probing.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
