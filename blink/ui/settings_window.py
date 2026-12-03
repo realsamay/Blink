@@ -2245,13 +2245,13 @@ class SettingsWindow(Gtk.Window):
 
         btn_web = Gtk.Button(label="Visit Website")
         btn_web.get_style_context().add_class("btn-macos")
-        btn_web.connect("clicked", lambda b: subprocess.Popen(["xdg-open", "https://blink-web.vercel.app"]))
+        btn_web.connect("clicked", lambda b: subprocess.Popen(["xdg-open", "https://blink-faceunlock.vercel.app"]))
         self._add_inset_row(group_links, "Website", "Documentation, release notes, and install scripts", btn_web)
 
         btn_git = Gtk.Button(label="View on GitHub")
         btn_git.get_style_context().add_class("btn-macos")
-        btn_git.connect("clicked", lambda b: subprocess.Popen(["xdg-open", "https://github.com/realsamay/blink"]))
-        self._add_inset_row(group_links, "Source code", "github.com/realsamay/blink", btn_git, is_last=True)
+        btn_git.connect("clicked", lambda b: subprocess.Popen(["xdg-open", "https://github.com/realsamay/Blink"]))
+        self._add_inset_row(group_links, "Source code", "github.com/realsamay/Blink", btn_git, is_last=True)
 
         page.pack_start(group_links, False, False, 0)
 
@@ -2268,7 +2268,11 @@ class SettingsWindow(Gtk.Window):
         lbl_inj.get_style_context().add_class("row-desc")
         self._add_inset_row(group_sys, "Keystroke injector", None, lbl_inj)
 
-        is_svc = (subprocess.run(["systemctl", "--user", "is-active", "blink.service"], capture_output=True, text=True).stdout.strip() == "active")
+        is_svc = False
+        try:
+            is_svc = (subprocess.run(["systemctl", "--user", "is-active", "blink.service"], capture_output=True, text=True).stdout.strip() == "active")
+        except Exception:
+            pass
         lbl_svc = Gtk.Label(label="Active (Running)" if is_svc else "Stopped")
         lbl_svc.get_style_context().add_class("row-desc")
         self._add_inset_row(group_sys, "Background service", None, lbl_svc, is_last=True)
