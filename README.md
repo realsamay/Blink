@@ -18,11 +18,15 @@
 </p>
 
 <p align="center">
+  <a href="https://blink-faceunlock.vercel.app">
+    <img src="https://img.shields.io/badge/Official%20Website-blink--faceunlock.vercel.app-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Official Blink Face Unlock Website" />
+  </a>
+  &nbsp;
   <a href="https://github.com/realsamay/Blink/releases/download/v2.2.13/blink_2.2.13_amd64.deb">
     <img src="https://img.shields.io/badge/Download%20.deb-Linux%20x64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download .deb for Linux" />
   </a>
   &nbsp;
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe">
+  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.13/Blink-Setup-x64.exe">
     <img src="https://img.shields.io/badge/Download%20.exe-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download .exe for Windows" />
   </a>
 </p>
@@ -31,11 +35,11 @@
 
 ## What is Blink?
 
-**Blink** is a native, offline facial recognition unlock and biometric security suite for **Linux** (Linux Mint, Ubuntu, Debian, Pop!\_OS, Fedora, Arch) and **Windows 10/11**. It unlocks your lockscreen automatically on wake, lid open, user activity, or Windows (`Super`) key press, and protects individual applications, folders, and files behind **Face ID verification** and **AES-256-GCM encryption** via **Blink Lock**.
+**Blink** is a native, offline facial recognition unlock and biometric security suite for **Linux** (Linux Mint, Ubuntu, Lubuntu, Debian, Kali Linux, Pop!\_OS, Fedora, Arch) and **Windows 10/11**. It unlocks your lockscreen automatically on wake, lid open, user activity, or Windows (`Super`) key press, and protects individual applications, folders, and files behind **Face ID verification** and **AES-256-GCM encryption** via **Blink Lock**.
 
 All neural inference runs locally on standard CPU hardware using **YuNet** face detection and **ArcFace MobileFaceNet** (`w600k_mbf.onnx`) 512-dimensional embeddings. No biometric data, camera frames, or credentials ever leave your device.
 
-Website: [https://blink-faceunlock.vercel.app](https://blink-faceunlock.vercel.app)
+**Official Links:** [Blink Face Unlock Website](https://blink-faceunlock.vercel.app) • [Downloads (v2.2.13)](https://blink-faceunlock.vercel.app/download) • [Architecture &amp; About](https://blink-faceunlock.vercel.app/about) • [Community &amp; Support](https://blink-faceunlock.vercel.app/connect)
 
 ---
 
@@ -228,3 +232,7 @@ Locked files and folders are encrypted in-place with AES-256-GCM containers (sho
 ## License
 
 This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for details.
+
+---
+
+**Website:** [blink-faceunlock.vercel.app](https://blink-faceunlock.vercel.app) | [Download Page](https://blink-faceunlock.vercel.app/download) | [Architecture](https://blink-faceunlock.vercel.app/about) | [Connect](https://blink-faceunlock.vercel.app/connect)
