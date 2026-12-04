@@ -12,10 +12,10 @@ from typing import List, Optional, Tuple, Dict, Any
 
 from blink.core.paths import get_model_path
 
-ARCFACE_PATH = get_model_path("w600k_mbf.onnx")
-
 
 class ArcFaceEmbedder:
+    _template_cache: Dict[Tuple[Any, int, Any], Tuple[np.ndarray, np.ndarray]] = {}
+
     def __init__(self, model_path: Optional[Path] = None):
         path = model_path or get_model_path("w600k_mbf.onnx")
         assert path.exists(), f"ArcFace ONNX model missing at {path}"
@@ -71,6 +71,23 @@ class ArcFaceEmbedder:
         return mean_vec
 
     @classmethod
+    def _get_cached_templates(
+        cls,
+        identity: Dict[str, Any],
+        samples: List[Dict[str, Any]],
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        cache_key = (identity.get("id", id(identity)), len(samples), samples[-1].get("captured_at") if samples else None)
+        cached = cls._template_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        matrix = np.asarray([s["embedding"] for s in samples], dtype=np.float32)
+        template = cls.average_embeddings(list(matrix))
+        if len(cls._template_cache) > 64:
+            cls._template_cache.clear()
+        cls._template_cache[cache_key] = (matrix, template)
+        return matrix, template
+
+    @classmethod
     def score_identities(
         cls,
         embedding: np.ndarray,
@@ -90,15 +107,13 @@ class ArcFaceEmbedder:
             if not samples:
                 continue
 
-            sample_embs = [np.array(s["embedding"], dtype=np.float32) for s in samples]
-            template = cls.average_embeddings(sample_embs)
-            centroid_sim = cls.cosine_similarity(embedding, template)
+            sample_matrix, template = cls._get_cached_templates(identity, samples)
+            centroid_sim = float(np.dot(embedding, template))
+            sims_vec = sample_matrix @ embedding
+            max_sim = float(np.max(sims_vec)) if len(sims_vec) else centroid_sim
 
-            sims = [cls.cosine_similarity(embedding, s) for s in sample_embs]
-            max_sim = max(sims) if sims else centroid_sim
-
-            top_k = sorted(sims, reverse=True)[:min(3, len(sims))]
-            top_k_mean = float(np.mean(top_k)) if top_k else max_sim
+            k = min(3, len(sims_vec))
+            top_k_mean = float(np.mean(np.partition(sims_vec, -k)[-k:])) if k else max_sim
 
             # Weighted composite score for ranking candidates:
             # Gives 55% weight to the peak pose match, 30% to top-3 sample consensus,

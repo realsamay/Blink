@@ -505,19 +505,7 @@ if not IS_WINDOWS:
             if not pwd:
                 return
 
-            is_valid = SecureCredentialManager.verify_password(pwd)
-            if not is_valid:
-                try:
-                    import pam
-                    p = pam.pam()
-                    import getpass
-                    user = getpass.getuser()
-                    if p.authenticate(user, pwd):
-                        is_valid = True
-                except Exception:
-                    pass
-
-            if is_valid:
+            if SecureCredentialManager.verify_unlock_secret(pwd):
                 self._trigger_success("Password Authenticated")
             else:
                 self.anim_state = 2

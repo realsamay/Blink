@@ -8,7 +8,7 @@
 - **Author / Maintainer**: Samay Tripathi (`realsamay`)
 - **Repository**: https://github.com/realsamay/Blink
 - **Website**: https://blink-faceunlock.vercel.app
-- **Latest Version**: v2.2.12
+- **Latest Version**: v2.2.13
 - **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
 - **Platforms**: Linux (Linux Mint, Ubuntu, Debian, Pop!_OS, Fedora, Arch; X11 Cinnamon, GNOME, KDE, XFCE, MATE) and Windows 10/11 (64-bit)
 - **Privacy Guarantee**: Zero cloud telemetry, zero external servers for authentication; neural weights and AES-256-GCM credentials execute strictly on local CPU hardware.
@@ -36,5 +36,5 @@
 - [Main Documentation & Installation](README.md): Overview, Howdy/Windows Hello comparison, CLI reference, FAQ, and installation guides.
 - [Architecture Deep Dive](docs/how_it_works.md): End-to-end 8-step biometric pipeline, XShape overlay design, and anti-spoofing breakdown.
 - [Hardware & Permissions Guide](docs/permissions.md): Linux `video` group setup and udev rules.
-- [Linux Debian Package Release](https://github.com/realsamay/Blink/releases/download/v2.2.12/blink_2.2.12_amd64.deb): Self-contained `.deb` installer bundling Python 3.11, OpenCV, ONNX Runtime, and neural models for Debian/Ubuntu/Linux Mint/Kali.
+- [Linux Debian Package Release](https://github.com/realsamay/Blink/releases/download/v2.2.13/blink_2.2.13_amd64.deb): Self-contained `.deb` installer bundling Python 3.11, OpenCV, ONNX Runtime, and neural models for Debian/Ubuntu/Linux Mint/Kali/Lubuntu.
 - [Windows Installer Release](https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe): Direct 64-bit `.exe` setup wizard for Windows 10/11.

@@ -16,9 +16,6 @@ import onnxruntime as ort
 
 from blink.core.paths import get_model_path
 
-YUNET_PATH = get_model_path("face_detection_yunet.onnx")
-LANDMARKS_106_PATH = get_model_path("2d106det.onnx", auto_download=False)
-
 
 @dataclass
 class DetectedFace:
@@ -71,7 +68,7 @@ class FaceDetector:
                 opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 opts.enable_cpu_mem_arena = False
                 self.landmark_session = ort.InferenceSession(
-                    str(LANDMARKS_106_PATH),
+                    str(landmarks_path),
                     sess_options=opts,
                     providers=["CPUExecutionProvider"]
                 )
@@ -139,6 +136,28 @@ class FaceDetector:
             results.append(detected)
 
         return results
+
+    def detect_faces_fast(
+        self,
+        image: np.ndarray,
+        max_dim: int = 480,
+        compute_106_landmarks: bool = False,
+    ) -> List[DetectedFace]:
+        """Downscales large frames before detection and rescales coordinates back to original size."""
+        h, w = image.shape[:2]
+        if max(h, w) <= max_dim:
+            return self.detect_faces(image, compute_106_landmarks=compute_106_landmarks)
+        scale = max_dim / float(max(h, w))
+        det_frame = cv2.resize(image, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_LINEAR)
+        faces = self.detect_faces(det_frame, compute_106_landmarks=compute_106_landmarks)
+        inv = 1.0 / scale
+        for f in faces:
+            bx, by, bw, bh = f.bbox
+            f.bbox = (int(bx * inv), int(by * inv), int(bw * inv), int(bh * inv))
+            f.landmarks_5pt = np.asarray(f.landmarks_5pt, dtype=np.float32) * inv
+            if f.landmarks_106pt is not None:
+                f.landmarks_106pt = f.landmarks_106pt * inv
+        return faces
 
     def _extract_106_landmarks(self, image: np.ndarray, x: int, y: int, w: int, h: int) -> Optional[np.ndarray]:
         img_h, img_w = image.shape[:2]

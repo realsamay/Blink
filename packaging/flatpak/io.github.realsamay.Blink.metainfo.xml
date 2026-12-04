@@ -50,6 +50,11 @@
     <keyword>lockscreen</keyword>
   </keywords>
   <releases>
+    <release version="2.2.13" date="2026-12-04">
+      <description>
+        <p>Lubuntu (LXQt / XScreenSaver / SDDM) and Kali Linux (light-locker / XFCE) fixes alongside security, performance, and reliability upgrades: real-time XScreenSaver LOCK/UNBLANK watch stream, dynamic SDDM /tmp/xauth_* cookie discovery, xscreensaver-command -deactivate wake &amp; focus handling, extended 2.0s camera handoff retry when Diagnostics is open, missing-password &amp; light-locker re-login readiness banners, removal of hardcoded fallback password, localhost-only web preview with fixed camera frame reads, vectorized glare/embedding scoring &amp; cached App Lock polling.</p>
+      </description>
+    </release>
     <release version="2.2.12" date="2026-12-03">
       <description>
         <p>Full Ubuntu (GNOME/Wayland &amp; Xorg) and Kali Linux (XFCE / xfce4-screensaver / light-locker) compatibility fixes: multi-backend logind + XFCE screen-lock detection, Shift curtain wake + tuned keystroke injection, Wayland window guards in Dynamic Notch overlay, automatic daemon startup with in-app permission setup, and updated udev uaccess rules in .deb packaging.</p>

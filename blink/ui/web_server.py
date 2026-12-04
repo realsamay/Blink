@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -82,7 +83,7 @@ _camera_mgr: Optional[CameraManager] = None
 _face_detector: Optional[FaceDetector] = None
 _face_aligner: Optional[FaceAligner] = None
 _face_embedder: Optional[ArcFaceEmbedder] = None
-_server_instance: Optional[HTTPServer] = None
+_server_instance: Optional[ThreadingHTTPServer] = None
 _server_thread: Optional[threading.Thread] = None
 
 _latest_telemetry: Dict[str, Any] = {
@@ -200,12 +201,13 @@ class BlinkWebRequestHandler(BaseHTTPRequestHandler):
         elif url_path == "/api/enroll/save":
             name = data.get("name", "My Face")
             cam = _get_camera()
-            frame = cam.get_frame()
+            latest = cam.get_latest_frame()
+            frame = latest[1] if latest is not None else None
             if frame is not None:
                 detector = _get_detector()
                 aligner = _get_aligner()
                 embedder = _get_embedder()
-                faces = detector.detect_faces(frame)
+                faces = detector.detect_faces_fast(frame, max_dim=480, compute_106_landmarks=False)
                 if faces:
                     dominant = FaceDetector.select_dominant_face(faces, frame_width=frame.shape[1])
                     target_face = dominant if dominant is not None else faces[0]
@@ -302,13 +304,14 @@ class BlinkWebRequestHandler(BaseHTTPRequestHandler):
 
         while True:
             try:
-                frame = cam.get_frame()
-                if frame is None:
+                latest = cam.get_latest_frame()
+                if latest is None:
                     time.sleep(0.03)
                     continue
+                _, frame = latest
 
                 t0 = time.time()
-                faces = detector.detect_faces(frame)
+                faces = detector.detect_faces_fast(frame, max_dim=480, compute_106_landmarks=True)
                 t_latency = (time.time() - t0) * 1000.0
 
                 display_frame = frame.copy()
@@ -360,8 +363,8 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def run_web_server(port: int = 5050, open_browser: bool = True):
-    """Starts the Blink local preview web server on http://localhost:port."""
-    server_address = ("0.0.0.0", port)
+    """Starts the Blink local preview web server on http://127.0.0.1:port."""
+    server_address = ("127.0.0.1", port)
     httpd = ReusableThreadingHTTPServer(server_address, BlinkWebRequestHandler)
     print(f"\n============================================================")
     print(f"      BLINK BIOMETRIC UI RUNNING AT http://localhost:{port}")
@@ -416,7 +419,7 @@ def start_server_background(port: int = 5050):
     global _server_instance, _server_thread
     if _server_instance is not None:
         return
-    _server_instance = ReusableThreadingHTTPServer(("0.0.0.0", port), BlinkWebRequestHandler)
+    _server_instance = ReusableThreadingHTTPServer(("127.0.0.1", port), BlinkWebRequestHandler)
     _server_thread = threading.Thread(target=_server_instance.serve_forever, daemon=True, name="BlinkWebServerThread")
     _server_thread.start()
     print(f"[Web] Background server running on http://127.0.0.1:{port} and http://localhost:{port}")

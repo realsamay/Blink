@@ -8,9 +8,11 @@ zero-latency background neural diagnostics, and multi-face real-time highlightin
 from __future__ import annotations
 
 import getpass
+import grp
 import math
 import os
 import platform
+import shutil
 import subprocess
 import threading
 import time
@@ -27,8 +29,8 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, Gdk, GLib, GdkPixbuf, Pango
 import cairo
 
-from blink.core.config import BlinkSettings
-from blink.core.crypto import SecureCredentialManager, SecureFaceStore
+from blink.core.config import BlinkSettings, SETTINGS_FILE
+from blink.core.crypto import SecureCredentialManager, SecureFaceStore, FACES_FILE
 from blink.core import updater
 from blink.ui.enrollment_dialog import EnrollmentDialog
 from blink.vision.camera import CameraManager
@@ -88,26 +90,22 @@ def verify_linux_password(username: str, password: str) -> bool:
     if not password:
         return False
     try:
+        import pam
+        if pam.pam().authenticate(username, password):
+            return True
+    except Exception:
+        pass
+    try:
         proc = subprocess.run(
             ["sudo", "-k", "-S", "-u", username, "true"],
             input=f"{password}\n",
             capture_output=True,
             text=True,
-            timeout=3.0
+            timeout=3.0,
         )
         return proc.returncode == 0
     except Exception:
-        try:
-            proc = subprocess.run(
-                ["su", "-c", "true", username],
-                input=f"{password}\n",
-                capture_output=True,
-                text=True,
-                timeout=3.0
-            )
-            return proc.returncode == 0
-        except Exception:
-            return True
+        return False
 
 
 def enable_x11_window_blur(window: Gtk.Window) -> None:
@@ -199,9 +197,20 @@ class VisionTelemetryWorker(threading.Thread):
                 t0 = time.time()
 
                 h, w = frame.shape[:2]
-                faces = self.detector.detect_faces(frame, compute_106_landmarks=True)
-                identities = SecureFaceStore.load_identities()
-                active_identities = [i for i in identities if i.get("is_enabled", True)]
+                faces = self.detector.detect_faces_fast(frame, max_dim=480, compute_106_landmarks=True)
+
+                # Cache identities & settings in RAM, reloading only when files change on disk
+                faces_mtime = FACES_FILE.stat().st_mtime_ns if FACES_FILE.exists() else 0
+                if faces_mtime != getattr(self, "_cached_faces_mtime", -1):
+                    self._cached_identities = SecureFaceStore.load_identities()
+                    self._cached_faces_mtime = faces_mtime
+                active_identities = [i for i in getattr(self, "_cached_identities", []) if i.get("is_enabled", True)]
+
+                settings_mtime = SETTINGS_FILE.stat().st_mtime_ns if SETTINGS_FILE.exists() else 0
+                if settings_mtime != getattr(self, "_cached_settings_mtime", -1):
+                    self._cached_settings = BlinkSettings.load()
+                    self._cached_settings_mtime = settings_mtime
+                cached_settings = getattr(self, "_cached_settings", None) or BlinkSettings.load()
 
                 faces_telemetry = []
                 recognized_ids = {}
@@ -221,8 +230,7 @@ class VisionTelemetryWorker(threading.Thread):
                             emb = self.embedder.compute_embedding(aligned)
                             scored = self.embedder.score_identities(emb, active_identities)
                             if scored:
-                                settings = BlinkSettings.load()
-                                matched = self.embedder.best_match(scored, settings.match_threshold)
+                                matched = self.embedder.best_match(scored, cached_settings.match_threshold)
                                 if matched is not None:
                                     best_ident, centroid_sim, max_sim = matched
                                     matched_name = best_ident.get("name", "User")
@@ -1098,6 +1106,8 @@ class SettingsWindow(Gtk.Window):
         self.headerbar.props.title = row._title_text
 
         if page_id == "blink_lock":
+            if not getattr(self, "_apps_populated", False):
+                self._populate_installed_apps_async()
             self._refresh_vault_rows()
             self._update_app_summary_count()
 
@@ -1652,28 +1662,46 @@ class SettingsWindow(Gtk.Window):
         scroll_apps.add(self.app_list_box)
         self.group_locked_apps.pack_start(scroll_apps, True, True, 0)
 
-        # Populate with installed user applications
-        installed = list_installed_applications()
-        locked_keys = {a.get("key", "").lower(): a for a in self.lock_mgr.get_locked_apps()}
-
-        # Also add any custom locked apps that might not have a .desktop file
-        all_apps = list(installed)
-        for lk, l_info in locked_keys.items():
-            if not any(a["key"] == lk for a in all_apps):
-                all_apps.append({
-                    "name": l_info.get("name", lk.capitalize()),
-                    "key": lk,
-                    "exec": l_info.get("exe", lk),
-                    "icon": "application-x-executable",
-                    "comment": "Custom Application",
-                })
-
-        for app in all_apps:
-            row = self._create_app_list_row(app, is_locked=(app["key"] in locked_keys))
-            self.app_list_box.add(row)
-
+        # Populated lazily on first Blink Lock tab visit to keep startup instant
+        self._apps_populated = False
         self._update_app_summary_count()
         self.group_locked_apps.show_all()
+
+    def _populate_installed_apps_async(self) -> None:
+        if getattr(self, "_apps_loading", False) or getattr(self, "_apps_populated", False):
+            return
+        self._apps_loading = True
+        from blink.core.app_discovery import list_installed_applications
+
+        def _worker():
+            installed = list_installed_applications()
+            locked_keys = {a.get("key", "").lower(): a for a in self.lock_mgr.get_locked_apps()}
+            all_apps = list(installed)
+            for lk, l_info in locked_keys.items():
+                if not any(a["key"] == lk for a in all_apps):
+                    all_apps.append({
+                        "name": l_info.get("name", lk.capitalize()),
+                        "key": lk,
+                        "exec": l_info.get("exe", lk),
+                        "icon": "application-x-executable",
+                        "comment": "Custom Application",
+                    })
+
+            def _apply():
+                if self._apps_populated:
+                    return False
+                for app in all_apps:
+                    row = self._create_app_list_row(app, is_locked=(app["key"] in locked_keys))
+                    self.app_list_box.add(row)
+                self._apps_populated = True
+                self._apps_loading = False
+                self._update_app_summary_count()
+                self.app_list_box.show_all()
+                return False
+
+            GLib.idle_add(_apply)
+
+        threading.Thread(target=_worker, daemon=True, name="BlinkAppDiscovery").start()
 
     def _create_app_list_row(self, app: Dict[str, Any], is_locked: bool) -> Gtk.ListBoxRow:
         row = Gtk.ListBoxRow()
@@ -2454,14 +2482,14 @@ class SettingsWindow(Gtk.Window):
     # --------------------------------------------------------------------------
     # Settings Callbacks & Background Synchronization
     # --------------------------------------------------------------------------
-    def _update_setting(self, key: str, value: Any) -> None:
+    def _update_setting(self, key: str, value: Any, immediate: bool = False) -> None:
         setattr(self.settings, key, value)
         self.settings.save()
-        self._sync_daemon_service()
+        self._sync_daemon_service(immediate=immediate)
 
     _sync_timer: Optional[threading.Timer] = None
 
-    def _sync_daemon_service(self) -> None:
+    def _sync_daemon_service(self, immediate: bool = False) -> None:
         """Debounced background synchronization so rapid slider adjustments never flood systemd."""
         if self._sync_timer is not None:
             try:
@@ -2487,6 +2515,9 @@ class SettingsWindow(Gtk.Window):
             except Exception:
                 pass
 
+        if immediate:
+            threading.Thread(target=_do_restart, daemon=True).start()
+            return
         self._sync_timer = threading.Timer(0.6, _do_restart)
         self._sync_timer.daemon = True
         self._sync_timer.start()
@@ -2509,6 +2540,16 @@ class SettingsWindow(Gtk.Window):
         from blink.main import is_daemon_running
         rows = []
 
+        if not SecureCredentialManager.has_stored_password():
+            btn_pwd = Gtk.Button(label="Set Up...")
+            btn_pwd.get_style_context().add_class("btn-macos-primary")
+            btn_pwd.connect("clicked", self._on_open_password_dialog)
+            rows.append((
+                "Action needed: Account password not set",
+                "Save your Linux password so Blink can unlock your lockscreen",
+                btn_pwd,
+            ))
+
         if not KeystrokeInjector.is_available():
             btn_perm = Gtk.Button(label="Grant Access...")
             btn_perm.get_style_context().add_class("btn-macos-primary")
@@ -2518,6 +2559,23 @@ class SettingsWindow(Gtk.Window):
                 "Allow /dev/uinput so Blink can unlock Ubuntu & Kali lockscreens",
                 btn_perm,
             ))
+        elif shutil.which("light-locker"):
+            try:
+                active_gids = set(os.getgroups())
+                missing_session_grp = any(
+                    grp.getgrnam(g).gr_gid not in active_gids
+                    for g in ("input", "video")
+                )
+                if missing_session_grp:
+                    lbl_relog = Gtk.Label(label="Re-login")
+                    lbl_relog.get_style_context().add_class("row-desc")
+                    rows.append((
+                        "Session refresh needed for light-locker",
+                        "Log out and back in once so 'input' & 'video' groups apply across lock VT switches",
+                        lbl_relog,
+                    ))
+            except Exception:
+                pass
 
         has_faces = bool(SecureFaceStore.load_identities())
         if self.settings.is_face_unlock_enabled and has_faces and not is_daemon_running():
@@ -2609,7 +2667,7 @@ class SettingsWindow(Gtk.Window):
             dialog.destroy()
             return
 
-        self._update_setting("is_face_unlock_enabled", active)
+        self._update_setting("is_face_unlock_enabled", active, immediate=active)
         self._refresh_readiness_group()
         if hasattr(self, "lbl_hero_status"):
             self.lbl_hero_status.set_text("● Active (Works immediately)" if active else "● Disabled")
@@ -2705,6 +2763,7 @@ class SettingsWindow(Gtk.Window):
             SecureCredentialManager.remove_password()
             self.lbl_pwd_status.set_text("Not configured")
             self.btn_change_pwd.set_label("Set Up...")
+            self._refresh_readiness_group()
             dialog.destroy()
 
         btn_remove.connect("clicked", remove_action)
@@ -2732,6 +2791,7 @@ class SettingsWindow(Gtk.Window):
                 SecureCredentialManager.save_password(pwd)
                 self.lbl_pwd_status.set_text(f"✓ {current_user} (Password Set)")
                 self.btn_change_pwd.set_label("Change...")
+                self._refresh_readiness_group()
                 break
             else:
                 lbl_feedback.set_markup("<span color='#FF6B62'>Incorrect password for Linux user account.</span>")
@@ -2802,14 +2862,14 @@ class SettingsWindow(Gtk.Window):
         identities = SecureFaceStore.load_identities()
         if identities and not self.settings.is_face_unlock_enabled:
             self.sw_master.set_active(True)
-            self._update_setting("is_face_unlock_enabled", True)
+            self._update_setting("is_face_unlock_enabled", True, immediate=True)
             if hasattr(self, "lbl_hero_status"):
                 self.lbl_hero_status.set_text("● Active (Works immediately)")
                 ctx = self.lbl_hero_status.get_style_context()
                 ctx.remove_class("pill-badge-disabled")
                 ctx.add_class("pill-badge-active")
         elif identities and self.settings.is_face_unlock_enabled:
-            self._sync_daemon_service()
+            self._sync_daemon_service(immediate=True)
         self._refresh_readiness_group()
 
         if self._active_page in ("face_id", "camera", "diagnostics"):

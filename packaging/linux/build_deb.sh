@@ -6,7 +6,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${PROJECT_ROOT}/build/deb"
 CACHE_DIR="${PROJECT_ROOT}/build/cache"
 DIST_DIR="${PROJECT_ROOT}/dist"
-VERSION="2.2.12"
+VERSION="2.2.13"
 PKG_NAME="blink_${VERSION}_amd64"
 STAGE_DIR="${BUILD_DIR}/${PKG_NAME}"
 
@@ -170,9 +170,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XAUTHORITY
+PassEnvironment=DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XAUTHORITY XDG_SESSION_ID
 ExecStart=/usr/bin/blink daemon
-Restart=always
+Restart=on-failure
 RestartSec=2
 
 [Install]

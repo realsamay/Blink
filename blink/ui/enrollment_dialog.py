@@ -233,19 +233,7 @@ class EnrollmentDialog(Gtk.Dialog):
         h, w = frame.shape[:2]
 
         # Fast downscaled face detection (3ms vs 40ms) for high-FPS camera viewfinder
-        max_dim = 480
-        if max(h, w) > max_dim:
-            scale = max_dim / float(max(h, w))
-            det_w, det_h = int(w * scale), int(h * scale)
-            det_frame = cv2.resize(frame, (det_w, det_h), interpolation=cv2.INTER_LINEAR)
-            faces = self.detector.detect_faces(det_frame, compute_106_landmarks=False)
-            inv_scale = 1.0 / scale
-            for f in faces:
-                bx, by, bw, bh = f.bbox
-                f.bbox = (int(bx * inv_scale), int(by * inv_scale), int(bw * inv_scale), int(bh * inv_scale))
-                f.landmarks_5pt = np.asarray(f.landmarks_5pt, dtype=np.float32) * inv_scale
-        else:
-            faces = self.detector.detect_faces(frame, compute_106_landmarks=False)
+        faces = self.detector.detect_faces_fast(frame, max_dim=480, compute_106_landmarks=False)
 
         dominant = FaceDetector.select_dominant_face(faces, frame_width=w, min_width_fraction=0.03)
         self.latest_face = dominant
@@ -496,14 +484,6 @@ class EnrollmentDialog(Gtk.Dialog):
             settings.is_face_unlock_enabled = True
             settings.save()
             print(f"[Enrollment] Enrolled '{name}' with {len(self.captured_samples)} poses successfully.")
-
-        self.response(Gtk.ResponseType.OK)
-        self.destroy()
-
-        from blink.core.config import BlinkSettings
-        settings = BlinkSettings.load()
-        settings.is_face_unlock_enabled = True
-        settings.save()
 
         self.response(Gtk.ResponseType.OK)
         self.destroy()

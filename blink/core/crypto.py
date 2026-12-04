@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import os
 import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional, Dict, Any, List
@@ -16,11 +17,24 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
 from blink.core.config import CONFIG_DIR
-from blink.system.platform_info import get_machine_id, get_current_user
+from blink.system.platform_info import IS_WINDOWS, get_machine_id, get_current_user
 
 CREDENTIALS_FILE = CONFIG_DIR / "credentials.enc"
 FACES_FILE = CONFIG_DIR / "faces.enc"
 SALT_FILE = CONFIG_DIR / "salt.bin"
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Atomically writes sensitive bytes with owner-only (0600) permissions."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("wb", dir=CONFIG_DIR, delete=False) as tf:
+        tf.write(data)
+        tmp_path = Path(tf.name)
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, path)
 
 
 class SecureCredentialManager:
@@ -33,7 +47,7 @@ class SecureCredentialManager:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         if not SALT_FILE.exists():
             salt = os.urandom(16)
-            SALT_FILE.write_bytes(salt)
+            _write_private(SALT_FILE, salt)
             return salt
         return SALT_FILE.read_bytes()
 
@@ -111,7 +125,7 @@ class SecureCredentialManager:
             "nonce": base64.b64encode(nonce).decode("ascii"),
             "data": base64.b64encode(ciphertext).decode("ascii"),
         }
-        CREDENTIALS_FILE.write_text(json.dumps(payload), encoding="utf-8")
+        _write_private(CREDENTIALS_FILE, json.dumps(payload).encode("utf-8"))
         cls.record_activity()
 
     @classmethod
@@ -146,6 +160,23 @@ class SecureCredentialManager:
             return False
         import hmac
         return hmac.compare_digest(candidate, stored)
+
+    @classmethod
+    def verify_unlock_secret(cls, candidate: str) -> bool:
+        """Verifies unlock password against AES vault or local PAM user credentials."""
+        if not candidate:
+            return False
+        if cls.verify_password(candidate):
+            return True
+        if not IS_WINDOWS:
+            try:
+                import getpass
+                import pam
+                if pam.pam().authenticate(getpass.getuser(), candidate):
+                    return True
+            except Exception:
+                pass
+        return False
 
     @classmethod
     def remove_password(cls) -> None:
@@ -195,4 +226,4 @@ class SecureFaceStore:
             "nonce": base64.b64encode(nonce).decode("ascii"),
             "data": base64.b64encode(ciphertext).decode("ascii"),
         }
-        FACES_FILE.write_text(json.dumps(payload), encoding="utf-8")
+        _write_private(FACES_FILE, json.dumps(payload).encode("utf-8"))

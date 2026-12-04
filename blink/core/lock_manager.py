@@ -199,6 +199,8 @@ class BlinkLockManager:
 
     def __init__(self):
         self._unlocked_app_sessions: Dict[str, float] = {}  # {app_key: timestamp}
+        self._store_cache: Optional[Dict[str, Any]] = None
+        self._store_mtime_ns: int = -1
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         self._ensure_store()
 
@@ -222,8 +224,14 @@ class BlinkLockManager:
     def _load_raw(self) -> Dict[str, Any]:
         try:
             if LOCK_STORE_FILE.exists():
+                mtime_ns = LOCK_STORE_FILE.stat().st_mtime_ns
+                if self._store_cache is not None and mtime_ns == self._store_mtime_ns:
+                    return self._store_cache
                 with open(LOCK_STORE_FILE, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    data = json.load(f)
+                self._store_cache = data
+                self._store_mtime_ns = mtime_ns
+                return data
         except Exception as e:
             print(f"[BlinkLock] Error loading {LOCK_STORE_FILE}: {e}")
         return {
@@ -238,7 +246,13 @@ class BlinkLockManager:
             with tempfile.NamedTemporaryFile("w", dir=CONFIG_DIR, delete=False, encoding="utf-8") as tf:
                 json.dump(data, tf, indent=2)
                 temp_path = tf.name
+            try:
+                os.chmod(temp_path, 0o600)
+            except OSError:
+                pass
             os.replace(temp_path, LOCK_STORE_FILE)
+            self._store_cache = data
+            self._store_mtime_ns = LOCK_STORE_FILE.stat().st_mtime_ns
         except Exception as e:
             print(f"[BlinkLock] Error saving {LOCK_STORE_FILE}: {e}")
 
@@ -457,6 +471,7 @@ class BlinkLockManager:
             "created_at": time.time(),
         }
 
+        max_vault_bytes = 512 * 1024 * 1024  # Guard against multi-GB OOM spikes in AES-GCM buffer
         if is_folder:
             tar_buf = io.BytesIO()
             with tarfile.open(fileobj=tar_buf, mode="w:gz") as tar:
@@ -465,17 +480,27 @@ class BlinkLockManager:
                         continue
                     tar.add(str(entry), arcname=entry.name)
             raw_payload = tar_buf.getvalue()
+            tar_buf.close()
+            del tar_buf
             total_size = len(raw_payload)
         else:
+            file_size = p.stat().st_size
+            if file_size > max_vault_bytes:
+                raise ValueError(f"File '{p.name}' ({file_size // (1024 * 1024)} MB) exceeds 512 MB vault size limit.")
             raw_payload = p.read_bytes()
             total_size = len(raw_payload)
+
+        if total_size > max_vault_bytes:
+            raise ValueError(f"Target '{p.name}' ({total_size // (1024 * 1024)} MB) exceeds 512 MB vault size limit.")
 
         meta["size_bytes"] = total_size
         meta_bytes = json.dumps(meta).encode("utf-8")
         header_len = len(meta_bytes).to_bytes(4, byteorder="big")
 
         full_blob = header_len + meta_bytes + raw_payload
+        del raw_payload
         ciphertext = aesgcm.encrypt(nonce, full_blob, ASSOCIATED_DATA)
+        del full_blob
 
         if is_folder:
             # For a folder, keep the directory in-place and turn it RED
@@ -874,34 +899,106 @@ class AppLockWatcher(threading.Thread):
 
     def run(self) -> None:
         print("[AppLockWatcher] Active window interception service started.")
-        while self._running:
-            try:
-                time.sleep(0.06)
-                if not self.lock_manager.is_enabled():
-                    continue
-
-                from blink.system.lock_monitor import LockMonitor
-                if LockMonitor.is_screen_actually_locked():
-                    continue  # Screen lock handles whole-system lock
-
-                locked_apps = self.lock_manager.get_locked_apps()
-                if not locked_apps:
-                    continue
-
-                if IS_WINDOWS:
-                    self._check_windows_active_window(locked_apps)
-                else:
-                    self._check_linux_active_window(locked_apps)
-            except Exception as e:
-                time.sleep(0.5)
-
-    def _check_linux_active_window(self, locked_apps: List[Dict[str, Any]]) -> None:
+        x11_state = self._init_x11_active_window_reader() if not IS_WINDOWS else None
         try:
-            # Query active window ID
+            while self._running:
+                try:
+                    # Skip expensive lock/window polling completely when App Lock is off or empty
+                    if not self.lock_manager.is_enabled():
+                        time.sleep(0.5)
+                        continue
+                    locked_apps = self.lock_manager.get_locked_apps()
+                    if not locked_apps:
+                        time.sleep(0.5)
+                        continue
+
+                    time.sleep(0.08)
+                    from blink.system.lock_monitor import LockMonitor
+                    if LockMonitor.is_screen_actually_locked():
+                        continue  # Screen lock handles whole-system lock
+
+                    if IS_WINDOWS:
+                        self._check_windows_active_window(locked_apps)
+                    else:
+                        self._check_linux_active_window(locked_apps, x11_state)
+                except Exception:
+                    time.sleep(0.5)
+        finally:
+            if x11_state and x11_state.get("disp"):
+                try:
+                    x11_state["lib"].XCloseDisplay(x11_state["disp"])
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _init_x11_active_window_reader() -> Optional[Dict[str, Any]]:
+        try:
+            from blink.system.lock_monitor import is_wayland_session, resolve_x11_env
+            if is_wayland_session():
+                return None
+            resolve_x11_env()
+            lib = ctypes.cdll.LoadLibrary("libX11.so.6")
+            lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            lib.XOpenDisplay.restype = ctypes.c_void_p
+            lib.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+            lib.XDefaultRootWindow.restype = ctypes.c_ulong
+            lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+            lib.XInternAtom.restype = ctypes.c_ulong
+            lib.XGetWindowProperty.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long,
+                ctypes.c_int, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+                ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
+                ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_void_p),
+            ]
+            lib.XGetWindowProperty.restype = ctypes.c_int
+            lib.XFree.argtypes = [ctypes.c_void_p]
+            lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+            disp = lib.XOpenDisplay(None)
+            if not disp:
+                return None
+            root = lib.XDefaultRootWindow(disp)
+            atom = lib.XInternAtom(disp, b"_NET_ACTIVE_WINDOW", True)
+            if not atom:
+                lib.XCloseDisplay(disp)
+                return None
+            return {"lib": lib, "disp": disp, "root": root, "atom": atom}
+        except Exception:
+            return None
+
+    @staticmethod
+    def _query_active_window_hex(x11_state: Optional[Dict[str, Any]]) -> Optional[str]:
+        if x11_state and x11_state.get("disp"):
+            try:
+                lib = x11_state["lib"]
+                actual_type = ctypes.c_ulong()
+                actual_fmt = ctypes.c_int()
+                nitems = ctypes.c_ulong()
+                bytes_after = ctypes.c_ulong()
+                prop_ptr = ctypes.c_void_p()
+                rc = lib.XGetWindowProperty(
+                    x11_state["disp"], x11_state["root"], x11_state["atom"],
+                    0, 1, 0, 33,  # XA_WINDOW = 33
+                    ctypes.byref(actual_type), ctypes.byref(actual_fmt),
+                    ctypes.byref(nitems), ctypes.byref(bytes_after), ctypes.byref(prop_ptr),
+                )
+                try:
+                    if rc == 0 and prop_ptr.value and nitems.value >= 1:
+                        wid = ctypes.cast(prop_ptr.value, ctypes.POINTER(ctypes.c_ulong))[0]
+                        return hex(wid) if wid else None
+                finally:
+                    if prop_ptr.value:
+                        lib.XFree(prop_ptr)
+            except Exception:
+                pass
+        if shutil.which("xprop"):
             out = subprocess.check_output(["xprop", "-root", "_NET_ACTIVE_WINDOW"], stderr=subprocess.DEVNULL, timeout=0.15).decode("utf-8")
-            if "window id #" not in out:
-                return
-            win_id_hex = out.split("window id #")[-1].strip().split()[0]
+            if "window id #" in out:
+                return out.split("window id #")[-1].strip().split()[0]
+        return None
+
+    def _check_linux_active_window(self, locked_apps: List[Dict[str, Any]], x11_state: Optional[Dict[str, Any]] = None) -> None:
+        try:
+            win_id_hex = self._query_active_window_hex(x11_state)
             if not win_id_hex or win_id_hex == "0x0":
                 return
 

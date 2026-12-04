@@ -2,7 +2,7 @@
 ; Compiles into a standalone one-click Blink-Setup-x64.exe installer
 
 #define MyAppName "Blink"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "2.2.13"
 #define MyAppPublisher "Blink Biometrics"
 #define MyAppURL "https://github.com/realsamay/Blink"
 #define MyAppExeName "blink.exe"
@@ -48,19 +48,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "startupdaemon"; Description: "Automatically start Face ID unlock service on Windows logon"; GroupDescription: "Background Service:"; Flags: checkedonce
 
 [Files]
-; Dist folder produced by PyInstaller
+; Dist folder produced by PyInstaller already includes _internal/models, _internal/blink/resources, _internal/blink/ui/web
 Source: "..\..\dist\Blink\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\blink\resources\appicon.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\blink\resources\*"; DestDir: "{app}\blink\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\blink\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\blink\resources\*"; DestDir: "{app}\_internal\blink\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\blink\resources\*"; DestDir: "{app}\_internal\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\models\face_detection_yunet.onnx"; DestDir: "{app}\models"; Flags: ignoreversion
-Source: "..\..\models\w600k_mbf.onnx"; DestDir: "{app}\models"; Flags: ignoreversion
-Source: "..\..\models\face_detection_yunet.onnx"; DestDir: "{app}\_internal\models"; Flags: ignoreversion
-Source: "..\..\models\w600k_mbf.onnx"; DestDir: "{app}\_internal\models"; Flags: ignoreversion
-Source: "..\..\models\face_detection_yunet.onnx"; DestDir: "{app}\_internal\blink\models"; Flags: ignoreversion
-Source: "..\..\models\w600k_mbf.onnx"; DestDir: "{app}\_internal\blink\models"; Flags: ignoreversion
 
 [Icons]
 ; Start Menu launcher

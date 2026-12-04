@@ -131,9 +131,9 @@ class LivenessAnalyzer:
                     reason=reason
                 )
 
-        # Check CONFIRM cues
+        # Check CONFIRM cues (exclude tautological DEPTH_POSE alone; require true 3D or blink signal)
         fired_confirm = None
-        for cue in [LivenessCue.BLINK, LivenessCue.DEPTH_POSE, LivenessCue.FLAT_VS_3D]:
+        for cue in [LivenessCue.BLINK, LivenessCue.FLAT_VS_3D]:
             if self.cue_states[cue].has_fired:
                 fired_confirm = cue
                 break

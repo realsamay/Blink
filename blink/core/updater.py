@@ -303,19 +303,10 @@ def install_deb_package(deb_path: Path) -> Tuple[bool, str]:
 
 
 def install_windows_update(exe_path: Path) -> Tuple[bool, str]:
-    """
-    Spawns a helper process to replace the running Blink.exe
-    and restart the application.
-    """
+    """Launches the downloaded Windows installer silently and exits the running app."""
     if not exe_path.is_file():
         return False, "Update executable not found."
 
-    current_exe = sys.executable
-    helper_script = Path(__file__).resolve().parent.parent / "scripts" / "win_update_helper.py"
-
-    # Launch helper to perform replacement
-    subprocess.Popen([sys.executable, str(helper_script), str(exe_path), current_exe])
-
-    # Close the current app
+    subprocess.Popen([str(exe_path), "/SILENT", "/CLOSEAPPLICATIONS"])
     os._exit(0)
     return True, "Update initiated."

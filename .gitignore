@@ -42,7 +42,6 @@ CLAUDE.md
 AGENTS.md
 .claude/
 launch_video_kit/
-tests/
 ad_frames/
 scripts/generate_*.py
 scripts/render_*.py

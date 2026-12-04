@@ -6,6 +6,7 @@ notch overlay, and keystroke injection into a unified unlock pipeline.
 from __future__ import annotations
 
 import gc
+import shutil
 import subprocess
 import threading
 import time
@@ -49,8 +50,16 @@ from blink.vision.embedder import ArcFaceEmbedder
 class FaceUnlockCoordinator:
     def __init__(self, overlay: Optional[NotchOverlayWindow] = None):
         self.settings = BlinkSettings.load()
-        self.overlay = overlay or NotchOverlayWindow(on_retry_clicked=self.start_scan_cycle)
-        self.overlay.on_retry_clicked = self.start_scan_cycle
+        if overlay is not None:
+            self.overlay = overlay
+        else:
+            try:
+                self.overlay = NotchOverlayWindow(on_retry_clicked=self.start_scan_cycle)
+            except Exception as e:
+                print(f"[Coordinator] Headless mode (no overlay display): {e}")
+                self.overlay = None
+        if self.overlay is not None:
+            self.overlay.on_retry_clicked = self.start_scan_cycle
 
         self.camera = CameraManager(device_index=self.settings.camera_index)
         self.detector = FaceDetector()
@@ -181,22 +190,7 @@ class FaceUnlockCoordinator:
 
                 _, frame = res
                 need_106 = (self.settings.liveness_checks_enabled and self.settings.liveness_mode == "heavy")
-                frame_h, frame_w = frame.shape[:2]
-                max_dim = 480
-                if max(frame_h, frame_w) > max_dim:
-                    scale = max_dim / float(max(frame_h, frame_w))
-                    det_w, det_h = int(frame_w * scale), int(frame_h * scale)
-                    det_frame = cv2.resize(frame, (det_w, det_h), interpolation=cv2.INTER_LINEAR)
-                    faces = self.detector.detect_faces(det_frame, compute_106_landmarks=need_106)
-                    inv_scale = 1.0 / scale
-                    for f in faces:
-                        bx, by, bw, bh = f.bbox
-                        f.bbox = (int(bx * inv_scale), int(by * inv_scale), int(bw * inv_scale), int(bh * inv_scale))
-                        f.landmarks_5pt = np.asarray(f.landmarks_5pt, dtype=np.float32) * inv_scale
-                        if f.landmarks_106pt is not None:
-                            f.landmarks_106pt = f.landmarks_106pt * inv_scale
-                else:
-                    faces = self.detector.detect_faces(frame, compute_106_landmarks=need_106)
+                faces = self.detector.detect_faces_fast(frame, max_dim=480, compute_106_landmarks=need_106)
 
                 if faces:
                     dominant = FaceDetector.select_dominant_face(faces, frame_width=frame.shape[1])
@@ -421,7 +415,19 @@ class FaceUnlockCoordinator:
                     continue
         except Exception:
             pass
+        if not IS_WINDOWS and getattr(LockMonitor, "is_xscreensaver_locked", lambda: False)():
+            self._deactivate_xscreensaver()
         KeystrokeInjector.wake_screen()
+
+    @staticmethod
+    def _deactivate_xscreensaver() -> None:
+        if IS_WINDOWS or not shutil.which("xscreensaver-command"):
+            return
+        try:
+            from blink.system.lock_monitor import resolve_x11_env
+            subprocess.run(["xscreensaver-command", "-deactivate"], env=resolve_x11_env(), capture_output=True, timeout=0.4)
+        except Exception:
+            pass
 
     def _handle_sleep(self) -> None:
         self.cancel_scan()
@@ -515,10 +521,12 @@ class FaceUnlockCoordinator:
 
         print(f"[Coordinator] Starting scan cycle (generation {generation}, force={force}, camera={self.settings.camera_index})...")
 
-        # 1. Start the camera FIRST
+        # 1. Start the camera FIRST (retry up to 2.0s in case SettingsWindow is releasing /dev/video0 on lock)
         started = self.camera.start(device_index=self.settings.camera_index)
         if not started:
-            for attempt in range(2):
+            for _ in range(10):
+                if generation != self.scan_generation:
+                    return
                 time.sleep(0.2)
                 if self.camera.start(device_index=self.settings.camera_index):
                     started = True
@@ -632,22 +640,8 @@ class FaceUnlockCoordinator:
 
             # 2. Fast Face Detection (downscaled 480p max for ~3ms inference)
             frame_h, frame_w = frame_bgr.shape[:2]
-            max_dim = 480
             need_106 = (self.settings.liveness_checks_enabled and self.settings.liveness_mode == "heavy")
-            if max(frame_h, frame_w) > max_dim:
-                scale = max_dim / float(max(frame_h, frame_w))
-                det_w, det_h = int(frame_w * scale), int(frame_h * scale)
-                det_frame = cv2.resize(frame_bgr, (det_w, det_h), interpolation=cv2.INTER_LINEAR)
-                faces = self.detector.detect_faces(det_frame, compute_106_landmarks=need_106)
-                inv_scale = 1.0 / scale
-                for f in faces:
-                    bx, by, bw, bh = f.bbox
-                    f.bbox = (int(bx * inv_scale), int(by * inv_scale), int(bw * inv_scale), int(bh * inv_scale))
-                    f.landmarks_5pt = np.asarray(f.landmarks_5pt, dtype=np.float32) * inv_scale
-                    if f.landmarks_106pt is not None:
-                        f.landmarks_106pt = f.landmarks_106pt * inv_scale
-            else:
-                faces = self.detector.detect_faces(frame_bgr, compute_106_landmarks=need_106)
+            faces = self.detector.detect_faces_fast(frame_bgr, max_dim=480, compute_106_landmarks=need_106)
 
             dominant = FaceDetector.select_dominant_face(
                 faces,
@@ -729,10 +723,16 @@ class FaceUnlockCoordinator:
                     if LockMonitor.is_screen_actually_locked():
                         password = SecureCredentialManager.read_password()
                         if password:
-                            # Ensure GNOME/XFCE curtain has revealed & focused the password entry
-                            KeystrokeInjector.wake_screen()
-                            time.sleep(0.18)
-                            KeystrokeInjector.type_password(password)
+                            if not IS_WINDOWS and getattr(LockMonitor, "is_xscreensaver_locked", lambda: False)():
+                                self._deactivate_xscreensaver()
+                                KeystrokeInjector.wake_screen()
+                                time.sleep(0.45)
+                                KeystrokeInjector.type_password(password, clear_field_first=False)
+                            else:
+                                # Ensure GNOME/XFCE/LightDM curtain has revealed & focused the password entry
+                                KeystrokeInjector.wake_screen()
+                                time.sleep(0.18)
+                                KeystrokeInjector.type_password(password)
                     elif force:
                         # For desktop preview test-scan, allow user to admire the completed animation
                         time.sleep(0.70)

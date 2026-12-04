@@ -1,20 +1,31 @@
 """
 Cross-distribution Linux Screen Lock and Wake Monitor via D-Bus, X11 idle detection, and systemd-logind.
 Supports Linux Mint (Cinnamon), Ubuntu (GNOME X11/Wayland), Kali Linux (XFCE/xfce4-screensaver/light-locker),
-KDE Plasma, MATE, and standard systemd-logind sleep/wake sessions.
+Lubuntu (LXQt/XScreenSaver), KDE Plasma, MATE, Wayland lockers, and systemd-logind sleep/wake sessions.
 """
 
 from __future__ import annotations
 
 import ctypes
+import glob
 import os
 import shutil
 import subprocess
 import threading
 import time
-from typing import Callable, Optional, Tuple, List
+from typing import Callable, Dict, Optional, Tuple, List
 
 from blink.system.platform_info import IS_WINDOWS
+
+
+_SCREEN_LOCKER_PROCS: Tuple[str, ...] = (
+    "xscreensaver-auth",
+    "i3lock",
+    "slock",
+    "swaylock",
+    "waylock",
+    "xlock",
+)
 
 
 def is_wayland_session() -> bool:
@@ -22,6 +33,71 @@ def is_wayland_session() -> bool:
         os.environ.get("XDG_SESSION_TYPE", "").strip().lower() == "wayland"
         or bool(os.environ.get("WAYLAND_DISPLAY", "").strip())
     )
+
+
+def resolve_x11_env() -> Dict[str, str]:
+    """Ensures DISPLAY and XAUTHORITY (including SDDM /tmp/xauth_*) are available for X11 tools."""
+    env = os.environ.copy()
+    uid = os.getuid()
+
+    if not env.get("DISPLAY"):
+        # Check systemd --user environment first, then X11 sockets
+        if shutil.which("systemctl"):
+            try:
+                res = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=0.3)
+                for line in res.stdout.splitlines():
+                    if line.startswith(("DISPLAY=", "XAUTHORITY=", "WAYLAND_DISPLAY=", "XDG_SESSION_TYPE=")):
+                        k, v = line.split("=", 1)
+                        if v and not env.get(k):
+                            env[k] = v
+                            os.environ[k] = v
+            except Exception:
+                pass
+        if not env.get("DISPLAY"):
+            sockets = sorted(glob.glob("/tmp/.X11-unix/X*"))
+            if sockets:
+                disp_num = sockets[0].rsplit("X", 1)[-1]
+                if disp_num.isdigit():
+                    env["DISPLAY"] = f":{disp_num}"
+                    os.environ["DISPLAY"] = env["DISPLAY"]
+
+    xauth = env.get("XAUTHORITY", "")
+    if not xauth or not os.path.exists(xauth):
+        candidates = (
+            [f"/run/user/{uid}/gdm/Xauthority"]
+            + sorted(glob.glob(f"/run/user/{uid}/xauth_*"))
+            + sorted(glob.glob("/tmp/xauth_*"))
+            + [os.path.expanduser("~/.Xauthority")]
+        )
+        for cand in candidates:
+            try:
+                if os.path.isfile(cand) and os.stat(cand).st_uid == uid:
+                    env["XAUTHORITY"] = cand
+                    os.environ["XAUTHORITY"] = cand
+                    break
+            except OSError:
+                continue
+    return env
+
+
+def _has_active_locker_process() -> bool:
+    """Checks /proc/<pid>/comm in pure Python (~1ms) for standalone locker binaries."""
+    uid = os.getuid()
+    try:
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                if entry.stat().st_uid != uid:
+                    continue
+                with open(f"{entry.path}/comm", "r", encoding="utf-8", errors="ignore") as f:
+                    if f.read().strip() in _SCREEN_LOCKER_PROCS:
+                        return True
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return False
 
 
 if IS_WINDOWS:
@@ -70,6 +146,7 @@ else:
         _x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
         _x11.XDefaultRootWindow.restype = ctypes.c_ulong
         _xss.XScreenSaverQueryInfo.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        resolve_x11_env()
         _x11_dpy = _x11.XOpenDisplay(None)
         _x11_root = _x11.XDefaultRootWindow(_x11_dpy) if _x11_dpy else None
     except Exception:
@@ -78,9 +155,23 @@ else:
         _x11_dpy = None
         _x11_root = None
 
+    def _ensure_x11_display() -> bool:
+        global _x11_dpy, _x11_root
+        if _x11_dpy:
+            return True
+        if not _x11 or is_wayland_session():
+            return False
+        resolve_x11_env()
+        try:
+            _x11_dpy = _x11.XOpenDisplay(None)
+            _x11_root = _x11.XDefaultRootWindow(_x11_dpy) if _x11_dpy else None
+            return bool(_x11_dpy)
+        except Exception:
+            return False
+
     def get_system_idle_ms() -> int:
         """Returns user idle time in milliseconds via XScreenSaverQueryInfo (<0.01ms on X11)."""
-        if not _xss or not _x11_dpy or not _x11_root:
+        if not _xss or not _ensure_x11_display() or not _x11_root:
             return 0
         try:
             info = XScreenSaverInfo()
@@ -95,6 +186,7 @@ class LinuxLockMonitor:
     _cached_session_bus = None
     _cached_system_bus = None
     _cached_session_path: Optional[str] = None
+    _xscreensaver_locked: Optional[bool] = None
 
     def __init__(
         self,
@@ -115,6 +207,8 @@ class LinuxLockMonitor:
         self._loop: Optional[GLib.MainLoop] = None
         self._thread: Optional[threading.Thread] = None
         self._poll_thread: Optional[threading.Thread] = None
+        self._watch_thread: Optional[threading.Thread] = None
+        self._watch_proc: Optional[subprocess.Popen] = None
         self._running = False
         self._subscriptions = []
 
@@ -130,14 +224,25 @@ class LinuxLockMonitor:
         self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True, name="BlinkLockPoller")
         self._poll_thread.start()
 
+        if not is_wayland_session() and shutil.which("xscreensaver-command"):
+            self._watch_thread = threading.Thread(target=self._watch_xscreensaver, daemon=True, name="BlinkXScreenSaverWatch")
+            self._watch_thread.start()
+
     def stop(self) -> None:
         self._running = False
+        if self._watch_proc and self._watch_proc.poll() is None:
+            try:
+                self._watch_proc.terminate()
+            except Exception:
+                pass
         if self._loop and self._loop.is_running():
             self._loop.quit()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=0.5)
         if self._poll_thread and self._poll_thread.is_alive():
             self._poll_thread.join(timeout=0.5)
+        if self._watch_thread and self._watch_thread.is_alive():
+            self._watch_thread.join(timeout=0.5)
 
     @classmethod
     def _resolve_active_session_path(cls, sys_bus) -> Optional[str]:
@@ -219,8 +324,28 @@ class LinuxLockMonitor:
         return None
 
     @classmethod
+    def is_xscreensaver_locked(cls) -> bool:
+        """Returns True if XScreenSaver is currently locking the screen."""
+        if cls._xscreensaver_locked is True:
+            return True
+        if shutil.which("xscreensaver-command"):
+            try:
+                res = subprocess.run(
+                    ["xscreensaver-command", "-time"],
+                    env=resolve_x11_env(),
+                    capture_output=True,
+                    text=True,
+                    timeout=0.25,
+                )
+                if "screen locked" in (res.stdout or "").lower():
+                    return True
+            except Exception:
+                pass
+        return False
+
+    @classmethod
     def is_screen_actually_locked(cls) -> bool:
-        """Authoritatively checks screen lock state across Cinnamon, GNOME, XFCE, light-locker, KDE & logind."""
+        """Authoritatively checks screen lock state across Cinnamon, GNOME, XFCE, light-locker, XScreenSaver, KDE & logind."""
         with cls._lock:
             # 1. Fast D-Bus screensaver queries: return True immediately if ANY active screensaver reports locked.
             # If one returns False, keep checking remaining services & logind (e.g. Kali light-locker!).
@@ -242,21 +367,61 @@ class LinuxLockMonitor:
             if logind_locked is True:
                 return True
 
-        # 3. CLI screensaver fallbacks (Cinnamon, XFCE, XScreenSaver)
+        # 3. Live XScreenSaver watch state + process checks + CLI fallbacks
+        if cls._xscreensaver_locked is True or _has_active_locker_process():
+            return True
+
+        x11_env = resolve_x11_env()
         for cmd, active_marker in [
-            (["cinnamon-screensaver-command", "-q"], "The screensaver is active"),
-            (["xfce4-screensaver-command", "-q"], "The screensaver is active"),
+            (["cinnamon-screensaver-command", "-q"], "the screensaver is active"),
+            (["xfce4-screensaver-command", "-q"], "the screensaver is active"),
             (["xscreensaver-command", "-time"], "screen locked"),
         ]:
             if shutil.which(cmd[0]):
                 try:
-                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=0.25)
-                    if active_marker in (res.stdout or ""):
+                    res = subprocess.run(cmd, env=x11_env, capture_output=True, text=True, timeout=0.25)
+                    if active_marker in (res.stdout or "").lower():
                         return True
                 except Exception:
                     pass
 
         return False
+
+    def _watch_xscreensaver(self) -> None:
+        """Streams instant LOCK/UNBLANK events from XScreenSaver (Lubuntu/LXQt)."""
+        while self._running:
+            proc: Optional[subprocess.Popen] = None
+            try:
+                proc = subprocess.Popen(
+                    ["xscreensaver-command", "-watch"],
+                    env=resolve_x11_env(),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                )
+                self._watch_proc = proc
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if not self._running:
+                        break
+                    token = line.strip().split(None, 1)[0].upper() if line.strip() else ""
+                    if token == "LOCK":
+                        LinuxLockMonitor._xscreensaver_locked = True
+                        self._on_screensaver_active_changed(True)
+                    elif token == "UNBLANK":
+                        LinuxLockMonitor._xscreensaver_locked = False
+                        self._on_screensaver_active_changed(False)
+            except Exception:
+                pass
+            finally:
+                self._watch_proc = None
+                if proc and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+            if self._running:
+                time.sleep(3.0)
 
     def _poll_loop(self) -> None:
         """Background watchdog tracking screen lock state and Super/idle wakeups."""
@@ -273,8 +438,8 @@ class LinuxLockMonitor:
                     was_idle_while_locked = False
                     win_key_was_down = False
 
-                if self.is_screen_locked and not wayland and _x11 and _x11_dpy:
-                    # 1. Windows (Super) key instant wake-up via XQueryKeymap (<0.01ms on X11)
+                if self.is_screen_locked and not wayland and _ensure_x11_display() and _x11 and _x11_dpy:
+                    # 1. Windows (Super) or Space key instant wake-up via XQueryKeymap (<0.01ms on X11)
                     keymap = (ctypes.c_char * 32)()
                     _x11.XQueryKeymap(_x11_dpy, keymap)
                     super_l = bool(keymap.raw[133 // 8] & (1 << (133 % 8)))

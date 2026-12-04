@@ -41,13 +41,12 @@ class GlareDetector:
         if specular_count == 0:
             return CueReading(0.0, 1.0)
 
-        # Check cluster ratio in 8x8 grid
+        # Check cluster ratio in 8x8 grid (vectorized; avoids slow Python pixel loop)
         grid_counts = np.zeros((cls.GRID_SIZE, cls.GRID_SIZE), dtype=np.int32)
         ys, xs = np.where(specular_mask)
         gys = np.clip((ys * cls.GRID_SIZE) // h, 0, cls.GRID_SIZE - 1)
         gxs = np.clip((xs * cls.GRID_SIZE) // w, 0, cls.GRID_SIZE - 1)
-        for gy, gx in zip(gys, gxs):
-            grid_counts[gy, gx] += 1
+        np.add.at(grid_counts, (gys, gxs), 1)
 
         largest_cluster = float(np.max(grid_counts))
         cluster_ratio = largest_cluster / float(specular_count)
@@ -67,12 +66,21 @@ class DeviceBezelDetector:
         if face_area <= 0:
             return CueReading(0.0, 0.0)
 
-        gray = cv2.cvtColor(full_frame_bgr, cv2.COLOR_BGR2GRAY)
+        frame_h, frame_w = full_frame_bgr.shape[:2]
+        if max(frame_h, frame_w) > 240:
+            scale = 240.0 / float(max(frame_h, frame_w))
+            work = cv2.resize(full_frame_bgr, (max(1, int(frame_w * scale)), max(1, int(frame_h * scale))), interpolation=cv2.INTER_AREA)
+            fx, fy, fw, fh = int(fx * scale), int(fy * scale), max(1, int(fw * scale)), max(1, int(fh * scale))
+            face_area = fw * fh
+            frame_h, frame_w = work.shape[:2]
+        else:
+            work = full_frame_bgr
+
+        gray = cv2.cvtColor(work, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
         edges = cv2.Canny(blurred, 50, 150)
 
         contours, _ = cv2.findContours(edges, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-        frame_h, frame_w = full_frame_bgr.shape[:2]
         frame_area = frame_w * frame_h
 
         max_overlap = 0.0
@@ -105,12 +113,6 @@ class DeviceBezelDetector:
 
 class LandmarkGeometry:
     """Geometry-based liveness: blink dynamics, nose parallax, homography 3D-vs-flat."""
-
-    @classmethod
-    def compute_ear_5pt(cls, landmarks: np.ndarray) -> float:
-        """Approximates Eye Aspect Ratio using 5-point landmarks."""
-        # 0: left_eye, 1: right_eye
-        return 0.28  # nominal baseline
 
     @classmethod
     def compute_ear_106pt(cls, landmarks_106: np.ndarray) -> Tuple[float, float]:

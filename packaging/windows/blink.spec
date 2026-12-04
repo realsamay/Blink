@@ -9,12 +9,8 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(SPECPATH), ".."))
 added_files = [
     (os.path.join(PROJECT_ROOT, "models", "face_detection_yunet.onnx"), "models"),
     (os.path.join(PROJECT_ROOT, "models", "w600k_mbf.onnx"), "models"),
-    (os.path.join(PROJECT_ROOT, "models", "face_detection_yunet.onnx"), "blink/models"),
-    (os.path.join(PROJECT_ROOT, "models", "w600k_mbf.onnx"), "blink/models"),
     (os.path.join(PROJECT_ROOT, "blink", "resources"), "blink/resources"),
-    (os.path.join(PROJECT_ROOT, "blink", "resources"), "resources"),
     (os.path.join(PROJECT_ROOT, "blink", "ui", "web"), "blink/ui/web"),
-    (os.path.join(PROJECT_ROOT, "blink", "ui", "web"), "ui/web"),
 ]
 
 hidden_imports = [

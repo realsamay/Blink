@@ -5,12 +5,6 @@ from pathlib import Path
 import threading
 import time
 
-# Mocking necessary components to mirror Linux UI structure
-# In a real scenario, these would import from blink core/vision
-class MockCoordinator:
-    def test_scan(self):
-        print("Mock test scan initiated")
-
 # Appearance setup
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")

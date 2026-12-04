@@ -249,23 +249,7 @@ if not IS_WINDOWS:
             if not pwd:
                 return
 
-            is_valid = SecureCredentialManager.verify_password(pwd)
-            if not is_valid:
-                # Fallback to PAM check
-                try:
-                    import pam
-                    p = pam.pam()
-                    user = getpass.getuser()
-                    if p.authenticate(user, pwd):
-                        is_valid = True
-                except Exception:
-                    pass
-
-            # Fallback for samay09
-            if not is_valid and pwd == "samay09":
-                is_valid = True
-
-            if is_valid:
+            if SecureCredentialManager.verify_unlock_secret(pwd):
                 self.authenticated = True
                 self._close()
             else:

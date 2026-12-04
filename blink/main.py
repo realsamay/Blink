@@ -54,9 +54,12 @@ def is_daemon_running() -> bool:
 
 
 def ensure_daemon_running(force_restart: bool = False) -> bool:
-    """Ensures background Blink daemon & login autostart are enabled across systemd and XFCE/Kali sessions."""
+    """Ensures background Blink daemon & login autostart are enabled across systemd and XFCE/LXQt/Kali sessions."""
     if IS_WINDOWS:
         return False
+    import time
+    from blink.system.lock_monitor import resolve_x11_env
+    resolve_x11_env()
     try:
         setup_autostart()
     except Exception:
@@ -66,7 +69,7 @@ def ensure_daemon_running(force_restart: bool = False) -> bool:
         subprocess.run(
             [
                 "systemctl", "--user", "import-environment",
-                "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XAUTHORITY",
+                "DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XAUTHORITY", "XDG_SESSION_ID",
             ],
             capture_output=True,
             timeout=2.0,
@@ -78,29 +81,31 @@ def ensure_daemon_running(force_restart: bool = False) -> bool:
             subprocess.run(["systemctl", "--user", "restart", "blink.service"], capture_output=True, timeout=3.0)
         else:
             subprocess.run(["systemctl", "--user", "enable", "--now", "blink.service"], capture_output=True, timeout=3.0)
-        import time
-        time.sleep(0.25)
-        if is_daemon_running():
-            return True
+        for _ in range(10):
+            if is_daemon_running():
+                return True
+            time.sleep(0.15)
     except Exception:
         pass
 
-    # Direct detached launch fallback for non-systemd desktop sessions (e.g. LightDM / Kali without user systemd)
+    # Direct detached launch fallback for non-systemd desktop sessions (e.g. LightDM / Kali / LXQt without user systemd)
     if force_restart or not is_daemon_running():
         try:
             bin_path, _, _ = _resolve_linux_cli_and_icons()
             cmd = [str(bin_path), "daemon"] if Path(bin_path).exists() else [sys.executable, str(ROOT_DIR / "blink" / "main.py"), "daemon"]
             CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            log_file = open(CONFIG_DIR / "daemon.log", "a", encoding="utf-8")
-            subprocess.Popen(
-                cmd,
-                stdout=log_file,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-            import time
-            time.sleep(0.3)
+            with open(CONFIG_DIR / "daemon.log", "a", encoding="utf-8") as log_file:
+                subprocess.Popen(
+                    cmd,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            for _ in range(8):
+                if is_daemon_running():
+                    return True
+                time.sleep(0.15)
         except Exception as e:
             print(f"[Blink] Notice: Could not auto-start daemon directly: {e}")
 
@@ -132,12 +137,19 @@ def acquire_single_instance_lock():
 
 
 def run_daemon():
+    if not IS_WINDOWS:
+        from blink.system.lock_monitor import resolve_x11_env
+        resolve_x11_env()
     from blink.core.coordinator import FaceUnlockCoordinator
-    from blink.ui.notch_overlay import NotchOverlayWindow
     lock = acquire_single_instance_lock()
     os_name = "Windows" if IS_WINDOWS else "Linux"
     print(f"[Blink] Starting Blink daemon for {os_name}...")
-    overlay = NotchOverlayWindow()
+    overlay = None
+    try:
+        from blink.ui.notch_overlay import NotchOverlayWindow
+        overlay = NotchOverlayWindow()
+    except Exception as e:
+        print(f"[Blink] Daemon running headless (no overlay window: {e})")
     coordinator = FaceUnlockCoordinator(overlay=overlay)
     coordinator.start()
 
@@ -156,14 +168,25 @@ def run_daemon():
         except KeyboardInterrupt:
             coordinator.stop()
     else:
+        loop = GLib.MainLoop()
+
         def handle_sigint(sig, frame):
             print("\n[Blink] Shutting down daemon...")
             coordinator.stop()
-            Gtk.main_quit()
+            if overlay is not None:
+                try:
+                    Gtk.main_quit()
+                except Exception:
+                    pass
+            if loop.is_running():
+                loop.quit()
 
         signal.signal(signal.SIGINT, handle_sigint)
         signal.signal(signal.SIGTERM, handle_sigint)
-        Gtk.main()
+        if overlay is not None:
+            Gtk.main()
+        else:
+            loop.run()
 
 
 def run_settings():
@@ -254,11 +277,15 @@ def run_status():
     cam_str = f"Device Index {settings.camera_index} (DirectShow)" if IS_WINDOWS else f"/dev/video{settings.camera_index}"
     print(f"Camera Device Index:    {cam_str}")
     if not IS_WINDOWS:
-        sess_type = os.environ.get("XDG_SESSION_TYPE", "unknown")
-        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "unknown")
-        print(f"Session / Desktop:      {sess_type} / {desktop}")
+        from blink.system.lock_monitor import LockMonitor, resolve_x11_env
+        x11_env = resolve_x11_env()
+        sess_type = x11_env.get("XDG_SESSION_TYPE", "unknown")
+        desktop = x11_env.get("XDG_CURRENT_DESKTOP", "unknown")
+        disp = x11_env.get("DISPLAY") or "unset"
+        print(f"Session / Desktop:      {sess_type} / {desktop} (DISPLAY={disp})")
         daemon_state = "RUNNING" if is_daemon_running() else "NOT Running (toggle Face Unlock in Settings or run 'blink daemon')"
         print(f"Background Daemon:      {daemon_state}")
+        print(f"Screen Lock State:      {'LOCKED' if LockMonitor.is_screen_actually_locked() else 'Unlocked'}")
     inj_str = "Available (Win32 SendInput API)" if IS_WINDOWS else ("Available (/dev/uinput writable)" if KeystrokeInjector.is_available() else "NOT Available (grant permissions in Settings -> Face ID)")
     print(f"Keystroke Injection:    {inj_str}")
     print(f"Password Stored:        {'YES (AES-256-GCM)' if SecureCredentialManager.has_stored_password() else 'NO'}")

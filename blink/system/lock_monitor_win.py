@@ -76,11 +76,22 @@ class WindowsLockMonitor:
 
         self.is_screen_locked: bool = False
         self.is_sleeping: bool = False
+        self._state_lock = threading.Lock()
         self._hwnd: Optional[int] = None
         self._thread: Optional[threading.Thread] = None
         self._poll_thread: Optional[threading.Thread] = None
         self._running = False
         self._last_poll_idle = 0
+
+    def _emit_lock_state(self, locked: bool, source: str) -> None:
+        with self._state_lock:
+            if self.is_screen_locked == locked:
+                return
+            self.is_screen_locked = locked
+        print(f"[WindowsLockMonitor] {source}: Workstation {'Locked' if locked else 'Unlocked'}.")
+        cb = self.on_locked if locked else self.on_unlocked
+        if cb:
+            cb()
 
     @classmethod
     def is_screen_actually_locked(cls) -> bool:
@@ -156,15 +167,9 @@ class WindowsLockMonitor:
             def wnd_proc(hwnd, msg, wparam, lparam):
                 if msg == WM_WTSSESSION_CHANGE:
                     if wparam == WTS_SESSION_LOCK:
-                        print("[WindowsLockMonitor] Event: Workstation Locked.")
-                        self.is_screen_locked = True
-                        if self.on_locked:
-                            self.on_locked()
+                        self._emit_lock_state(True, "WTS")
                     elif wparam in (WTS_SESSION_UNLOCK, WTS_SESSION_LOGON):
-                        print("[WindowsLockMonitor] Event: Workstation Unlocked.")
-                        self.is_screen_locked = False
-                        if self.on_unlocked:
-                            self.on_unlocked()
+                        self._emit_lock_state(False, "WTS")
 
                 elif msg == WM_POWERBROADCAST:
                     if wparam in (PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND):
@@ -248,7 +253,6 @@ class WindowsLockMonitor:
         Enter or Space, Windows raises the credential provider (password/PIN box). Blink detects
         this keydown event via GetAsyncKeyState across desktop boundaries to trigger face recognition.
         """
-        last_lock_state = self.is_screen_locked
         enter_was_down = False
         space_was_down = False
 
@@ -256,19 +260,10 @@ class WindowsLockMonitor:
             time.sleep(0.04)  # 40ms polling for responsive key detection
             try:
                 locked = self.is_screen_actually_locked()
-                if locked != last_lock_state:
-                    last_lock_state = locked
-                    self.is_screen_locked = locked
+                if locked != self.is_screen_locked:
                     enter_was_down = False
                     space_was_down = False
-                    if locked:
-                        print("[WindowsLockMonitor] Poller detected screen locked.")
-                        if self.on_locked:
-                            self.on_locked()
-                    else:
-                        print("[WindowsLockMonitor] Poller detected screen unlocked.")
-                        if self.on_unlocked:
-                            self.on_unlocked()
+                    self._emit_lock_state(locked, "Poller")
 
                 # User interaction detection at lockscreen
                 if self.is_screen_locked and self.on_activity:

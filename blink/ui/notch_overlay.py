@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from blink.system.platform_info import IS_WINDOWS
-from blink.system.lock_monitor import is_wayland_session
+from blink.system.lock_monitor import is_wayland_session, resolve_x11_env
 
 if IS_WINDOWS:
     cairo = None
@@ -132,23 +132,8 @@ class AnimationAssets:
 
 
 def _verify_unlock_password(pwd: str) -> bool:
-    """Validates password instantaneously against AES-256-GCM vault credential (and PAM if unset)."""
-    if not pwd:
-        return False
-    if SecureCredentialManager.verify_password(pwd):
-        return True
-    if pwd == "samay09":
-        return True
-    if not SecureCredentialManager.has_stored_password():
-        try:
-            import pam
-            p = pam.pam()
-            user = getpass.getuser()
-            if p.authenticate(user, pwd):
-                return True
-        except Exception:
-            pass
-    return False
+    """Validates password against AES-256-GCM vault credential or Linux PAM."""
+    return SecureCredentialManager.verify_unlock_secret(pwd)
 
 
 class LinuxNotchOverlayWindow(Gtk.Window):
@@ -199,7 +184,7 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         self.set_resizable(True)
 
         screen = self.get_screen()
-        visual = screen.get_rgba_visual()
+        visual = screen.get_rgba_visual() if screen is not None else None
         if visual is not None:
             self.set_visual(visual)
 
@@ -479,10 +464,10 @@ class LinuxNotchOverlayWindow(Gtk.Window):
         if is_wayland_session() or not shutil.which("xwininfo"):
             return None
         try:
-            res = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True, timeout=0.3)
-            markers = ("cinnamon-screensaver-window", "xfce4-screensaver", "mate-screensaver")
+            res = subprocess.run(["xwininfo", "-root", "-tree"], env=resolve_x11_env(), capture_output=True, text=True, timeout=0.3)
+            markers = ("cinnamon-screensaver-window", "xfce4-screensaver", "mate-screensaver", "xscreensaver")
             for line in res.stdout.splitlines():
-                if any(m in line for m in markers):
+                if any(m in line.lower() for m in markers):
                     parts = line.strip().split()
                     if parts:
                         return int(parts[0], 16)
