@@ -1,7 +1,7 @@
-# Blink
+# Blink-Faceunlock
 
 <p align="center">
-  <img src="blink/resources/final.png" alt="Blink Face ID Logo" width="128" />
+  <img src="blink/resources/final.png" alt="Blink-Faceunlock Face ID Logo" width="128" />
   <br>
   <strong>On-Device Face ID, Biometric Screen Unlock, App Lock, and Encrypted Vault for Linux &amp; Windows</strong>
   <br>
@@ -22,11 +22,11 @@
     <img src="https://img.shields.io/badge/Official%20Website-blink--faceunlock.vercel.app-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Official Blink Face Unlock Website" />
   </a>
   &nbsp;
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.13/blink_2.2.13_amd64.deb">
+  <a href="https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/blink_2.2.13_amd64.deb">
     <img src="https://img.shields.io/badge/Download%20.deb-Linux%20x64-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download .deb for Linux" />
   </a>
   &nbsp;
-  <a href="https://github.com/realsamay/Blink/releases/download/v2.2.13/Blink-Setup-x64.exe">
+  <a href="https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/Blink-Setup-x64.exe">
     <img src="https://img.shields.io/badge/Download%20.exe-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download .exe for Windows" />
   </a>
 </p>
@@ -161,7 +161,7 @@ See [docs/how_it_works.md](docs/how_it_works.md) for the subsystem deep dive and
 
 #### Option A: Self-Contained Debian Package (`.deb`) — Recommended
 ```bash
-wget https://github.com/realsamay/Blink/releases/download/v2.2.13/blink_2.2.13_amd64.deb
+wget https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/blink_2.2.13_amd64.deb
 sudo apt install ./blink_2.2.13_amd64.deb
 ```
 The `.deb` installer bundles an isolated Python 3.11 runtime with OpenCV, ONNX Runtime, D-Bus, cryptography, evdev, PyGObject, and the offline ONNX models pre-installed—zero external `pip` or OpenCV setup required.
@@ -178,7 +178,7 @@ systemctl --user enable --now blink.service
 
 #### Option B: Run from Source
 ```bash
-git clone https://github.com/realsamay/Blink.git ~/.local/share/blink
+git clone https://github.com/realsamay/Blink-Faceunlock.git ~/.local/share/blink
 cd ~/.local/share/blink
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -188,12 +188,12 @@ pip install -r requirements.txt
 ### Windows (Windows 10 & Windows 11 64-bit)
 
 #### Option A: Windows Installer (`.exe`) — Recommended
-1. Download [**Blink-Setup-x64.exe**](https://github.com/realsamay/Blink/releases/download/v2.2.13/Blink-Setup-x64.exe) from GitHub Releases.
+1. Download [**Blink-Setup-x64.exe**](https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/Blink-Setup-x64.exe) from GitHub Releases.
 2. Run the setup wizard to install models, native binaries, context menus, and logon startup.
 
 #### Option B: Setup from Source (PowerShell / CMD as Administrator)
 ```powershell
-git clone https://github.com/realsamay/Blink.git C:\Users\$env:USERNAME\Blink
+git clone https://github.com/realsamay/Blink-Faceunlock.git C:\Users\$env:USERNAME\Blink
 cd C:\Users\$env:USERNAME\Blink
 .\service\install-windows.bat
 ```

@@ -1,12 +1,12 @@
-# Blink (Blink Face ID)
+# Blink-Faceunlock (Blink Face Unlock)
 
-> Blink is an open-source, 100% offline biometric Face ID screen unlock, app lock, and AES-256-GCM encrypted vault application for Linux and Windows 10/11. It serves as a cross-platform Windows Hello and Howdy alternative that runs locally on standard RGB or IR webcams using YuNet CNN and ArcFace 512-D embeddings.
+> Blink-Faceunlock (also known as Blink or Blink Face ID) is an open-source, 100% offline biometric Face ID screen unlock, app lock, and AES-256-GCM encrypted vault application for Linux and Windows 10/11. It serves as a cross-platform Windows Hello and Howdy alternative that runs locally on standard RGB or IR webcams using YuNet CNN and ArcFace 512-D embeddings.
 
 ## Quick Facts
 
-- **Project Name**: Blink (Blink Face ID)
+- **Project Name**: Blink-Faceunlock (Blink Face Unlock / Blink Face ID)
 - **Author / Maintainer**: Samay Tripathi (`realsamay`)
-- **Repository**: https://github.com/realsamay/Blink
+- **Repository**: https://github.com/realsamay/Blink-Faceunlock
 - **Website**: https://blink-faceunlock.vercel.app
 - **Latest Version**: v2.2.13
 - **License**: GNU General Public License v3.0 (GPL-3.0)
@@ -21,7 +21,7 @@
   - **App Lock**: Intercepts protected desktop applications via X11 `_NET_ACTIVE_WINDOW` / `WM_CLASS` / `/proc/<pid>/comm`, minimizes for privacy, verifies identity, and restores the unlocked window upfront over active windows. Supports grace windows, auto-revocation on screen lock, and Panic Lock.
   - **Encrypted Vault**: Encrypts folders and files in place using AES-256-GCM (`BLINKLOCK` container format), applying red folder styling on Linux, file manager right-click menus (`Nemo`, `Nautilus`, `Caja`, Explorer), drag-and-drop vault encryption, 1-click Quick Re-Lock history, and optional auto re-lock on screen lock.
 - **5-Cue Anti-Spoofing**: Screen glare reflection detection, rectangular bezel framing detection, 3D planar homography residual analysis, nose depth parallax, and blink Eye Aspect Ratio (EAR) dynamics.
-- **In-App Self-Updater**: Checks GitHub Releases API (`realsamay/Blink`), previews patch notes, and installs `.deb` via `pkexec` on Linux or `.exe` update helper on Windows.
+- **In-App Self-Updater**: Checks GitHub Releases API (`realsamay/Blink-Faceunlock`), previews patch notes, and installs `.deb` via `pkexec` on Linux or `.exe` update helper on Windows.
 
 ## Verified Technical Architecture
 
@@ -36,5 +36,5 @@
 - [Main Documentation & Installation](README.md): Overview, Howdy/Windows Hello comparison, CLI reference, FAQ, and installation guides.
 - [Architecture Deep Dive](docs/how_it_works.md): End-to-end 8-step biometric pipeline, XShape overlay design, and anti-spoofing breakdown.
 - [Hardware & Permissions Guide](docs/permissions.md): Linux `video` group setup and udev rules.
-- [Linux Debian Package Release](https://github.com/realsamay/Blink/releases/download/v2.2.13/blink_2.2.13_amd64.deb): Self-contained `.deb` installer bundling Python 3.11, OpenCV, ONNX Runtime, and neural models for Debian/Ubuntu/Linux Mint/Kali/Lubuntu.
-- [Windows Installer Release](https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe): Direct 64-bit `.exe` setup wizard for Windows 10/11.
+- [Linux Debian Package Release](https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/blink_2.2.13_amd64.deb): Self-contained `.deb` installer bundling Python 3.11, OpenCV, ONNX Runtime, and neural models for Debian/Ubuntu/Linux Mint/Kali/Lubuntu.
+- [Windows Installer Release](https://github.com/realsamay/Blink-Faceunlock/releases/download/v2.2.13/Blink-Setup-x64.exe): Direct 64-bit `.exe` setup wizard for Windows 10/11.
