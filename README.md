@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/Privacy-100%25%20Offline-30D158?style=flat" alt="100% Offline Biometrics" />
   <img src="https://img.shields.io/badge/Encryption-AES--256--GCM-1C1C1E?style=flat" alt="AES-256-GCM Encryption" />
   <img src="https://img.shields.io/badge/Release-v2.2.13-0A84FF?style=flat" alt="Latest Release v2.2.13" />
-  <img src="https://img.shields.io/badge/License-AGPLv3-0568FD?style=flat" alt="License AGPL-3.0" />
+  <img src="https://img.shields.io/badge/License-GPLv3-0568FD?style=flat" alt="License GPL-3.0" />
 </p>
 
 <p align="center">
@@ -116,7 +116,7 @@ All neural inference runs locally on standard CPU hardware using **YuNet** face 
 | **In-App Self-Updater** | Yes (`.deb` and `.exe`) | Manual `apt` / `git` | Windows Update |
 | **5-Cue Anti-Spoofing Liveness** | Yes (RGB + geometry cues) | Infrared only | Hardware IR depth |
 | **Cloud / Telemetry** | Zero (100% offline) | Zero (100% offline) | Microsoft TPM/OS |
-| **License** | AGPL-3.0 | MIT | Proprietary |
+| **License** | GPL-3.0 | MIT | Proprietary |
 
 ---
 
@@ -266,7 +266,7 @@ Locked files and folders are encrypted in-place with AES-256-GCM containers (sho
 
 ## License
 
-This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)**. See [LICENSE](LICENSE) for details.
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.
 
 ---
 

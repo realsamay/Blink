@@ -9,7 +9,7 @@
 - **Repository**: https://github.com/realsamay/Blink
 - **Website**: https://blink-faceunlock.vercel.app
 - **Latest Version**: v2.2.13
-- **License**: GNU Affero General Public License v3.0 (AGPL-3.0)
+- **License**: GNU General Public License v3.0 (GPL-3.0)
 - **Platforms**: Linux (Linux Mint, Ubuntu, Debian, Pop!_OS, Fedora, Arch; X11 Cinnamon, GNOME, KDE, XFCE, MATE) and Windows 10/11 (64-bit)
 - **Privacy Guarantee**: Zero cloud telemetry, zero external servers for authentication; neural weights and AES-256-GCM credentials execute strictly on local CPU hardware.
 
