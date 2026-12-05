@@ -31,6 +31,12 @@
   </a>
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/Blink-Lockscreen-Preview.gif" alt="Blink Face Unlock animated lockscreen preview showing the floating obsidian Dynamic Island Face ID pill scanning and unlocking a laptop desktop offline" width="520" />
+  <br>
+  <sub><strong>Lockscreen Face ID in action</strong> — Wake your laptop and Blink's Dynamic Island pill verifies your face locally and unlocks your desktop cleanly.</sub>
+</p>
+
 ---
 
 ## What is Blink?
@@ -40,6 +46,35 @@
 All neural inference runs locally on standard CPU hardware using **YuNet** face detection and **ArcFace MobileFaceNet** (`w600k_mbf.onnx`) 512-dimensional embeddings. No biometric data, camera frames, or credentials ever leave your device.
 
 **Official Links:** [Blink Face Unlock Website](https://blink-faceunlock.vercel.app) • [Downloads (v2.2.13)](https://blink-faceunlock.vercel.app/download) • [Architecture &amp; About](https://blink-faceunlock.vercel.app/about) • [Community &amp; Support](https://blink-faceunlock.vercel.app/connect)
+
+---
+
+## Showcase & Interface Previews
+
+<p align="center">
+  <img src="docs/screenshots/Blink-Home-Preview.png" alt="Blink Face ID and Password settings interface displaying an active face profile at 80 percent match with three enrolled poses and Linux lockscreen wake trigger toggles" width="800" />
+  <br>
+  <sub><strong>Blink Settings (Face ID &amp; Password)</strong> — Live profile recognition status, multi-pose management, and granular lockscreen wake triggers.</sub>
+</p>
+
+<table>
+  <tr>
+    <th align="center">Multi-Pose Face Enrollment</th>
+    <th align="center">Real-Time Neural HUD &amp; Liveness Diagnostics</th>
+  </tr>
+  <tr>
+    <td align="center" width="38%">
+      <img src="docs/screenshots/facialdatasavingpreview.png" alt="Blink Multi-Pose Face ID enrollment completion screen showing a 100 percent green radial capture ring and local profile naming" width="260" />
+      <br>
+      <sub>Guided 360-degree radial capture ring saves encrypted local face embeddings on-device.</sub>
+    </td>
+    <td align="center" width="62%">
+      <img src="docs/screenshots/Blink-Preview-Diagnostics.png" alt="Blink Diagnostics dashboard showing NEURAL HUD 5-point YuNet landmarks, 84 percent cosine similarity match, depth pose score 1.00, and confirmed liveness verdict" width="540" />
+      <br>
+      <sub>Live telemetry inspects YuNet landmarks, cosine match score, 3D depth/pose, glare checks, and liveness confirmation.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -153,7 +188,7 @@ pip install -r requirements.txt
 ### Windows (Windows 10 & Windows 11 64-bit)
 
 #### Option A: Windows Installer (`.exe`) — Recommended
-1. Download [**Blink-Setup-x64.exe**](https://github.com/realsamay/Blink/releases/download/v2.2.10/Blink-Setup-x64.exe) from GitHub Releases.
+1. Download [**Blink-Setup-x64.exe**](https://github.com/realsamay/Blink/releases/download/v2.2.13/Blink-Setup-x64.exe) from GitHub Releases.
 2. Run the setup wizard to install models, native binaries, context menus, and logon startup.
 
 #### Option B: Setup from Source (PowerShell / CMD as Administrator)
